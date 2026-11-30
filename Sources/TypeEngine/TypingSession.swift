@@ -475,10 +475,21 @@ public final class TypingSession {
     // MARK: - Second thoughts
 
     /// A change to a word further back: move left `back` characters, replace, and come back.
+    /// A change to text that is no longer right before the caret: `back` characters before it, replace
+    /// `deleteCount` characters with `insert`. `tail` is the text between the change and the caret.
     public struct RetroFix: Equatable {
         public let back: Int
         public let deleteCount: Int
         public let insert: String
+        public let tail: String
+
+        /// Whether the change can be made by deleting back to it and typing the rest again, so the caret
+        /// never has to travel. Only for a short stretch of plain text on one line: typing anything else
+        /// again could do something (a line break sends a message, "@" opens a picker).
+        public var canRewriteTail: Bool {
+            tail.count == back && back <= 48 && !tail.contains("  ")
+                && tail.allSatisfy { $0.isLetter || $0.isNumber || " ,.'!?;-".contains($0) }
+        }
     }
 
     /// Counts only, for diagnostics.
@@ -524,7 +535,7 @@ public final class TypingSession {
             context[slot] = normalize(pending.text)
         }
         if after == 0, spaceRun == 1 { prevRaw = pending.text }
-        return RetroFix(back: back, deleteCount: span.text.count, insert: pending.text)
+        return RetroFix(back: back, deleteCount: span.text.count, insert: pending.text, tail: String(chars[end...]))
     }
 
     /// Re-examines the last few finished words in the light of what followed them.
@@ -642,8 +653,8 @@ public final class TypingSession {
             retroConfirmed = false
         }
         shiftHistory(after: start, by: delta, replacing: nil)
-        return RetroFix(back: doc.count - (start + entry.original.count), deleteCount: entry.replacement.count,
-                        insert: entry.original)
+        let back = doc.count - (start + entry.original.count)
+        return RetroFix(back: back, deleteCount: entry.replacement.count, insert: entry.original, tail: String(doc.suffix(back)))
     }
 
     private func clearRun() {
@@ -737,8 +748,13 @@ public final class TypingSession {
         var chars = Array(buffer)
         let end = chars.count - fix.back
         guard end - fix.deleteCount >= 0, end <= chars.count else { return false }
-        chars.replaceSubrange((end - fix.deleteCount)..<end, with: Array(fix.insert))
-        buffer = String(chars)
+        if fix.canRewriteTail {
+            // As the app does it: delete back to the word and type the rest again.
+            buffer = String(chars[..<(end - fix.deleteCount)]) + fix.insert + fix.tail
+        } else {
+            chars.replaceSubrange((end - fix.deleteCount)..<end, with: Array(fix.insert))
+            buffer = String(chars)
+        }
         return true
     }
 

@@ -437,7 +437,14 @@ final class Controller {
     }
 
     /// Steps back to an earlier word, replaces it, and returns to where the caret was.
+    /// Changes a word behind the caret. Where it is safe, everything from the word to the caret is deleted
+    /// and typed again in one burst, so the caret never visibly travels and nothing typed meanwhile can land
+    /// in the wrong place. Otherwise the caret steps back with the arrow keys, makes the change and returns.
     private func inject(_ fix: TypingSession.RetroFix) {
+        if fix.canRewriteTail {
+            inject(Edit(deleteCount: fix.back + fix.deleteCount, insert: fix.insert + fix.tail, repostKey: false), then: nil)
+            return
+        }
         func tap(_ key: Int, times: Int) {
             for _ in 0..<times {
                 for down in [true, false] {
