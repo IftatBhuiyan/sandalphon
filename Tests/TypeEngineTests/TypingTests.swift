@@ -169,6 +169,17 @@ final class TypingTests: XCTestCase {
         XCTAssertTrue(v.engine.user.keep.contains("teh"))
     }
 
+    func testFixesLongWordsWithSeveralSlips() {
+        // Typed fast without looking: two or three slips in one long word.
+        XCTAssertEqual(type("the unibveraiyt is closed "), "the university is closed ")
+        XCTAssertEqual(type("new tehnolpogy from the gvpoernment "), "new technology from the government ")
+        XCTAssertEqual(type("our develoopmenyrt team "), "our development team ")
+        // A rare but real long word is not a slip, however close it is to a common one.
+        for text in ["study of abiogenesis today ", "the ethnology department ", "a stemware cabinet "] {
+            XCTAssertEqual(type(text), text, text)
+        }
+    }
+
     func testLeavesGoodTextAlone() {
         let text = "The quick brown fox jumps over the lazy dog. I think we should meet at noon, it's fine. "
         XCTAssertEqual(type(text), text)

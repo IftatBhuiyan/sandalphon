@@ -75,6 +75,21 @@ public final class Lexicon {
         return text
     }
 
+    var trigramWords: [UInt16] = []
+
+    /// The letter triples of a word, with 27 standing for the edge before and after it.
+    static func trigrams(_ b: [UInt8]) -> [Int] {
+        let padded = [27] + b.map(Int.init) + [27]
+        guard padded.count >= 3 else { return [] }
+        return (0...(padded.count - 3)).map { padded[$0] * 784 + padded[$0 + 1] * 28 + padded[$0 + 2] }
+    }
+
+    /// How many letter triples in `t` occur in fewer than three known words: the mark of a slip, not of a
+    /// rare word.
+    func oddTrigrams(_ t: [UInt8]) -> Int {
+        Lexicon.trigrams(t).reduce(0) { $0 + (trigramWords[$1] < 3 ? 1 : 0) }
+    }
+
     public init(dataDirectory: URL) throws {
         var table: [String: Double] = [:]
         var order: [String] = []
@@ -152,6 +167,11 @@ public final class Lexicon {
             }
         }
         for i in 0..<words.count { insert(Int32(i)) }
+        // How many words each run of three letters (with word edges) appears in.
+        trigramWords = [UInt16](repeating: 0, count: 28 * 28 * 28)
+        for b in bytes {
+            for k in Lexicon.trigrams(b) where trigramWords[k] < .max { trigramWords[k] += 1 }
+        }
 
         let bi = try Lexicon.text(dataDirectory.appendingPathComponent("bigrams.txt"))
         var lists: [Int32: [(word: Int32, count: Float)]] = [:]

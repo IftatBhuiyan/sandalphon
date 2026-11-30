@@ -18,6 +18,8 @@ swift build -c release --product sandalphon-eval >/dev/null
 EVAL=.build/release/sandalphon-eval
 echo "== Slips of the fingers on common words (synthetic) =="
 $EVAL Data | grep -E "real words changed|synthetic slips|per word|misspellings fixed" | cut -c1-160
+echo "== Long words typed with several slips at once (synthetic) =="
+$EVAL Data --multi "$@" | grep -A2 "slip(s)" | cut -c1-200
 echo "== Human misspellings, no context (Birkbeck sets via norvig.com) =="
 for f in spell-testset1.txt spell-testset2.txt; do $EVAL Data --testset "$CACHE/$f" "$@" | tail -n +2; done
 echo "== Misspellings in context (Holbrook: schoolchildren's writing, a hard set) =="
