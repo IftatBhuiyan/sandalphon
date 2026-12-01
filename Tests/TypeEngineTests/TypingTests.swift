@@ -213,6 +213,7 @@ final class TypingTests: XCTestCase {
 
     func testPhraseFixesRespectKeptWordsAndCapitals() {
         XCTAssertEqual(type("i think your going to love it "), "I think you're going to love it ")
+        XCTAssertEqual(type("an A A rated battery "), "an A A rated battery ")
         // Typed in capitals on purpose.
         XCTAssertEqual(type("YOUR GOING HOME "), "YOUR GOING HOME ")
         // A word the user said to leave alone is left alone inside a phrase too.

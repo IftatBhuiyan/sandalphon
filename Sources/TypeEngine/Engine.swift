@@ -651,7 +651,8 @@ public final class Engine {
         func cased(_ s: String) -> String { capital ? s.prefix(1).uppercased() + s.dropFirst() : s }
 
         if let fixed = phrases[p + " " + w] { return cased(fixed) }
-        if p == w, Engine.repeatable.contains(p) { return prev }
+        // (A capital letter typed twice is a label, "A A rated", not a repeated word.)
+        if p == w, Engine.repeatable.contains(p), !(word.count == 1 && word == prev && word.first?.isUppercase == true) { return prev }
         guard let wi = lexicon.index[w], CasePattern(word) == .lower, let first = w.first else { return nil }
         if p == "a", "aeio".contains(first), w.count >= 2, !Engine.notAfterA.contains(w), !w.hasPrefix("eu") {
             return cased("an") + " " + word
