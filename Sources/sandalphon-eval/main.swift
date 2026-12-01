@@ -32,6 +32,9 @@ if let i = args.firstIndex(of: "--testset"), i + 1 < args.count {
     let text = (try? String(contentsOfFile: args[i + 1], encoding: .utf8)) ?? ""
     var n = 0, fixed = 0, wrong = 0, left = 0, top3 = 0, known = 0
     var wrongs: [String] = [], lefts: [String] = []
+    // Per length of the typed word: [count, fixed, wrong].
+    var byLength: [String: [Int]] = [:]
+    func bucket(_ w: String) -> String { w.count <= 4 ? " 1-4" : w.count <= 7 ? " 5-7" : w.count <= 10 ? " 8-10" : "11+" }
     for line in text.split(separator: "\n") {
         let parts = line.split(separator: ":")
         guard parts.count == 2 else { continue }
@@ -42,6 +45,8 @@ if let i = args.firstIndex(of: "--testset"), i + 1 < args.count {
             let got = engine.autocorrection(for: w, context: [])
             let options = engine.analyze(typed: w, context: [], eager: true).suggestions.map { $0.text.lowercased() }
             if got?.lowercased() == right.lowercased() || options.contains(right.lowercased()) { top3 += 1 }
+            byLength[bucket(w), default: [0, 0, 0]][0] += 1
+            if let got { byLength[bucket(w)]![got.lowercased() == right.lowercased() ? 1 : 2] += 1 }
             if let got {
                 if got.lowercased() == right.lowercased() { fixed += 1 } else { wrong += 1; if wrongs.count < 30 { wrongs.append("\(w)->\(got) (\(right))") } }
             } else { left += 1; if lefts.count < 40 { lefts.append("\(w) (\(right)) [\(options.joined(separator: "|"))]") } }
@@ -49,6 +54,12 @@ if let i = args.firstIndex(of: "--testset"), i + 1 < args.count {
     }
     func pc(_ a: Int) -> String { String(format: "%.1f%%", 100 * Double(a) / Double(max(n, 1))) }
     print("\(n) misspellings: fixed automatically \(pc(fixed)), changed to the wrong word \(pc(wrong)), left alone \(pc(left)); right answer offered \(pc(top3)); \(pc(known)) are themselves real words")
+    if args.contains("--lengths") {
+        for key in byLength.keys.sorted() {
+            let b = byLength[key]!
+            print(String(format: "  %@ letters: %5d  fixed %.1f%%  wrong %.1f%%", key, b[0], 100 * Double(b[1]) / Double(b[0]), 100 * Double(b[2]) / Double(b[0])))
+        }
+    }
     if args.contains("--verbose") {
         print("  wrong:", wrongs.joined(separator: ", "))
         print("  left:", lefts.joined(separator: ", "))
@@ -267,6 +278,33 @@ func slip(_ w: String, _ rng: inout RNG) -> String {
     return String(c)
 }
 var rng = RNG()
+if args.contains("--multi") {
+    // Long words typed with several slips at once, as happens when typing fast without looking.
+    let long = engine.lexicon.words.prefix(20000).filter { $0.count >= 8 && !$0.contains("'") }
+    for slips in 1...3 {
+        var n = 0, ok = 0, bad = 0, offered = 0
+        var bads: [String] = [], misses: [String] = []
+        for w in long {
+            var typo = w
+            for _ in 0..<slips { typo = slip(typo, &rng) }
+            if typo == w || engine.isKnown(typo) { continue }
+            n += 1
+            let fix = engine.autocorrection(for: typo, context: [])
+            if fix?.lowercased() == w { ok += 1 } else if let fix {
+                bad += 1
+                if bads.count < 12 { bads.append("\(typo)->\(fix) (\(w))") }
+            } else if misses.count < 12 { misses.append("\(typo) (\(w))") }
+            if engine.analyze(typed: typo, context: [], eager: true).suggestions.contains(where: { $0.text.lowercased() == w }) { offered += 1 }
+        }
+        print(String(format: "%d slip(s) in a long word: %d  fixed %.1f%%  wrong %.2f%%  offered %.1f%%", slips, n,
+                     100 * Double(ok) / Double(n), 100 * Double(bad) / Double(n), 100 * Double(offered) / Double(n)))
+        if args.contains("--verbose") {
+            print("   wrong:", bads.joined(separator: ", "))
+            print("   left:", misses.joined(separator: ", "))
+        }
+    }
+    exit(0)
+}
 var right = 0, wrong = 0, untouched = 0, inTop3 = 0, total = 0
 var wrongSamples: [String] = [], missSamples: [String] = []
 let common = engine.lexicon.words.prefix(6000).filter { $0.count >= 4 && !$0.contains("'") }

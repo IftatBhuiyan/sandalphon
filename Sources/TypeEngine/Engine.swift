@@ -74,6 +74,10 @@ public final class Engine {
     var swapFactor: Float = ProcessInfo.processInfo.environment["SANDALPHON_SWAP"].flatMap(Float.init) ?? 0.6
     var autoCostLong: Float = env("SANDALPHON_AUTOCOST_LONG") ?? 1.5
     var rareLimit: Float = -13.5
+    /// Eight letters or more with several slips at once: allowed this much, plus a little per extra letter,
+    /// under the stricter conditions in `decide`. Set SANDALPHON_SEVERAL_SLIPS=0 for the old behaviour.
+    var severalSlips: Float = env("SANDALPHON_SEVERAL_SLIPS") ?? 1.9
+    var severalSlipsPerLetter: Float = 0.2
     /// Pseudo-count that keeps rarely seen previous words from producing overconfident bigram estimates.
     private let bigramPrior: Float = 5e7
     private let probFloor: Float = 1e-12
@@ -358,8 +362,19 @@ public final class Engine {
         // Changing a word outright takes more certainty than suggesting: about one real slip for ordinary
         // words, and only a trivial slip if the replacement is itself an uncommon word. This is what keeps
         // names and jargon ("priya") from being turned into the nearest dictionary word ("pray").
-        let limit = t.count <= 3 ? autoCostTiny : (t.count <= 7 ? autoCostShort : autoCostLong)
+        let usual = t.count <= 3 ? autoCostTiny : (t.count <= 7 ? autoCostShort : autoCostLong)
+        // A long word typed fast can hold two or three slips at once ("unibveraiyt"). That much damage is
+        // accepted only when no other word comes close, and when the letters as typed could not be a word
+        // at all: a rare but real word ("abiogenesis") is made of ordinary letter runs, a slip is not.
+        // (The search itself stops at `KeyboardModel.maxCost`; looking further cost a quarter more time per
+        // word for no measurable gain.)
+        let limit = t.count >= 8 && severalSlips > 0
+            ? max(usual, severalSlips + severalSlipsPerLetter * Float(t.count - 8)) : usual
         if best.cost > limit { return nil }
+        if best.cost > usual {
+            if list.count > 1, best.score - list[1].score < margin * 2 { return nil }
+            if lexicon.oddTrigrams(t) == 0 { return nil }
+        }
         if !best.key.contains(" "), let bi = lexicon.index[best.key], lexicon.logP[Int(bi)] < rareLimit, best.cost > 0.6 {
             return nil
         }
