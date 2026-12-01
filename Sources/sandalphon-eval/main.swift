@@ -27,6 +27,19 @@ if let i = args.firstIndex(of: "--unknown"), i + 1 < args.count {
     if args.contains("--verbose") { print("  ", changed.prefix(60).joined(separator: ", ")) }
     exit(0)
 }
+if let i = args.firstIndex(of: "--session-speed"), i + 1 < args.count {
+    // Time per key for a whole typing session, with suggestions shown as you type and with them hidden.
+    let text = String(((try? String(contentsOfFile: args[i + 1], encoding: .utf8)) ?? "").prefix(400_000))
+    for visible in [true, false] {
+        let session = TypingSession(engine: try Engine(lexicon: engine.lexicon, dataDirectory: dataDir))
+        session.suggestionsVisible = visible
+        let t0 = Date()
+        let out = session.simulate(typing: text)
+        let micros = Date().timeIntervalSince(t0) * 1e6 / Double(text.count)
+        print(String(format: "suggestions %@: %.1f µs per key (%d characters out)", visible ? "shown " : "hidden", micros, out.count))
+    }
+    exit(0)
+}
 if let i = args.firstIndex(of: "--testset"), i + 1 < args.count {
     // Lines of "right: wrong1 wrong2 ...": isolated human misspellings, no context.
     let text = (try? String(contentsOfFile: args[i + 1], encoding: .utf8)) ?? ""

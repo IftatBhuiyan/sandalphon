@@ -189,6 +189,22 @@ final class TypingTests: XCTestCase {
         XCTAssertEqual(s.simulate(typing: "teh cat "), "teh cat ")
     }
 
+    func testHiddenSuggestionsChangeNothingTyped() {
+        // With suggestions hidden (the default in the app) nothing is offered, corrections are identical,
+        // and asking for suggestions still produces them.
+        let text = "teh quick brown fox, i dont knwo. we got it form the store adn definately recieve it tomorow "
+        let hidden = session()
+        hidden.suggestionsVisible = false
+        XCTAssertEqual(hidden.simulate(typing: text), session().simulate(typing: text))
+        var buffer = ""
+        for ch in "see you tomor" { hidden.type(ch, into: &buffer) }
+        hidden.updateSuggestions()
+        XCTAssertTrue(hidden.suggestions.isEmpty)
+        hidden.eager = true
+        hidden.updateSuggestions()
+        XCTAssertEqual(hidden.suggestions.first?.text, "tomorrow")
+    }
+
     func testTabAcceptsCompletionAndSmartPunctuation() {
         XCTAssertEqual(type("see you tomor\t"), "see you tomorrow ")
         XCTAssertEqual(type("see you tomor\t."), "see you tomorrow.")
