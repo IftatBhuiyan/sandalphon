@@ -307,7 +307,11 @@ final class Controller {
         var chars = [UniChar](repeating: 0, count: 32)
         event.keyboardGetUnicodeString(maxStringLength: 32, actualStringLength: &length, unicodeString: &chars)
         guard length > 0 else { return pass } // dead key: the real character comes with the next press
-        var string = String(utf16CodeUnits: chars, count: min(length, 32))
+        if length >= 32 { // more text than fits: certainly not one key, and not something we can follow
+            caretMoved()
+            return pass
+        }
+        var string = String(utf16CodeUnits: chars, count: length)
         // If the event's text is just what the bare key produces, work out what the key plus its modifiers
         // really types. Text that has nothing to do with the key code was put there on purpose (dictation,
         // text expanders) and is taken as is.
