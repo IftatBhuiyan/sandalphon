@@ -301,11 +301,13 @@ final class Controller {
             break
         }
 
+        // Room for more than one character, so text put in by something else (dictation, a text expander) is
+        // seen for what it is rather than cut down to look like a single key.
         var length = 0
-        var chars = [UniChar](repeating: 0, count: 4)
-        event.keyboardGetUnicodeString(maxStringLength: 4, actualStringLength: &length, unicodeString: &chars)
+        var chars = [UniChar](repeating: 0, count: 32)
+        event.keyboardGetUnicodeString(maxStringLength: 32, actualStringLength: &length, unicodeString: &chars)
         guard length > 0 else { return pass } // dead key: the real character comes with the next press
-        var string = String(utf16CodeUnits: chars, count: length)
+        var string = String(utf16CodeUnits: chars, count: min(length, 32))
         // If the event's text is just what the bare key produces, work out what the key plus its modifiers
         // really types. Text that has nothing to do with the key code was put there on purpose (dictation,
         // text expanders) and is taken as is.
