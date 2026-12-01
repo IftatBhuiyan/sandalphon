@@ -77,6 +77,7 @@ final class Controller {
     private let panelLock = NSLock()
     private var panelShown = false
     private var userModelURL: URL?
+    private let saveQueue = DispatchQueue(label: "app.sandalphon.save", qos: .utility)
 
     init(panel: SuggestionPanel) {
         self.panel = panel
@@ -154,10 +155,22 @@ final class Controller {
     }
 
     /// Writes what has been learned, but only while the keyboard is idle so a save never delays a key.
-    func saveIfIdle(force: Bool = false) {
+    /// Saves what has been learned, if it changed and typing has paused (or `force`). The copy is taken on the
+    /// key thread and written on another, so a key pressed meanwhile never waits for the disk. `done` runs
+    /// once the file is written (or there was nothing to write).
+    func saveIfIdle(force: Bool = false, done: (() -> Void)? = nil) {
+        guard runLoop != nil else { done?(); return }
         onKeyThread {
-            guard let url = self.userModelURL, let s = self.session else { return }
-            if force || Date().timeIntervalSince(self.lastKey) > 4 { s.engine.user.save(to: url) }
+            var copy: UserModel?
+            if self.session != nil, force || Date().timeIntervalSince(self.lastKey) > 4 {
+                copy = self.session?.engine.user.takeUnsaved()
+            }
+            let url = self.userModelURL
+            // Always through the queue, so `done` also waits for any earlier write still under way.
+            self.saveQueue.async {
+                if let copy, let url { copy.write(to: url) }
+                done?()
+            }
         }
     }
 
@@ -174,7 +187,8 @@ final class Controller {
         onKeyThread {
             guard let url = self.userModelURL, let s = self.session else { return }
             s.engine.user.clear()
-            s.engine.user.save(to: url)
+            // On the same queue as every other write, so an older copy can never land after this one.
+            if let empty = s.engine.user.takeUnsaved() { self.saveQueue.async { empty.write(to: url) } }
             self.caretMoved()
         }
     }

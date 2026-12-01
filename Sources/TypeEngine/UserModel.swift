@@ -71,19 +71,32 @@ public final class UserModel: Codable {
         #if os(WASI)
         return // the web demo keeps nothing
         #else
-        guard dirty else { return }
+        takeUnsaved()?.write(to: url)
+        #endif
+    }
+
+    /// If anything has changed since the last save, a copy of what belongs on disk, to be written with
+    /// `write(to:)` on any thread. The model itself is then considered saved. Call on the model's own thread.
+    public func takeUnsaved() -> UserModel? {
+        guard dirty else { return nil }
         prune()
+        dirty = false
+        return persisted()
+    }
+
+    /// Writes this model to `url`. Slow (encoding and disk), so the app does it off the key thread, on a copy
+    /// from `takeUnsaved()`.
+    public func write(to url: URL) {
+        #if !os(WASI)
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if let data = try? JSONEncoder().encode(persisted()) {
-            try? data.write(to: url, options: [.atomic])
-            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
-            // Kept out of Time Machine, so "Forget Everything" really does forget.
-            var file = url
-            var values = URLResourceValues()
-            values.isExcludedFromBackup = true
-            try? file.setResourceValues(values)
-            dirty = false
-        }
+        guard let data = try? JSONEncoder().encode(self) else { return }
+        try? data.write(to: url, options: [.atomic])
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        // Kept out of Time Machine, so "Forget Everything" really does forget.
+        var file = url
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? file.setResourceValues(values)
         #endif
     }
 
