@@ -79,9 +79,17 @@ public final class Lexicon {
 
     /// The letter triples of a word, with 27 standing for the edge before and after it.
     static func trigrams(_ b: [UInt8]) -> [Int] {
-        let padded = [27] + b.map(Int.init) + [27]
-        guard padded.count >= 3 else { return [] }
-        return (0...(padded.count - 3)).map { padded[$0] * 784 + padded[$0 + 1] * 28 + padded[$0 + 2] }
+        var padded: [Int] = [27]
+        for c in b { padded.append(Int(c)) }
+        padded.append(27)
+        var out: [Int] = []
+        var i = 0
+        while i + 2 < padded.count {
+            let key: Int = padded[i] * 784 + padded[i + 1] * 28 + padded[i + 2]
+            out.append(key)
+            i += 1
+        }
+        return out
     }
 
     /// How many letter triples in `t` occur in fewer than three known words: the mark of a slip, not of a
