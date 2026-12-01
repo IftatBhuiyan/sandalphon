@@ -4,6 +4,38 @@ All notable changes to Sandalphon are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [1.3.0] - 2026-11-30
+
+### Added
+- A shimmer through the letters of a word when Sandalphon goes back and fixes it, so the change is easy to
+  follow. It can be switched off under Typing, and Reduce Motion gives a plain fade.
+- 33 everyday abbreviations are known and left alone (*ofc*, *ngl*, *lmk*, *tmp*, *roi*, *sudo*…).
+- Benchmarks for typing without looking (`sandalphon-eval --blind`) and for long words with several slips
+  (`--multi`).
+
+### Changed
+- Fixing an earlier word no longer moves the caret back and forth: the text behind the caret is rewritten in
+  one burst, so nothing typed meanwhile can land in the wrong place.
+- Long words typed with two or three slips at once are fixed far more often (three slips: 29% → 59%), without
+  touching rare but real words.
+- Two- and three-letter slips are fixed from the word before them (*in te box* → *the*), and no longer become
+  odd words (*te* → *tee*). Typing real sentences with random slips: 75% → 81% fixed, wrong changes 3.6% → 2.5%.
+- Faster: loading takes 0.62 s instead of 0.87 s, each key takes about half the work while suggestions are
+  hidden, and learned words are saved off the thread that handles keys.
+- The Fix Typos service no longer holds up typing, and says so when a selection is too long (20,000 characters).
+
+### Security
+- Only words and phrases used more than once are saved to the learned-words file; a word typed once is not
+  (except one whose correction you undid). The file is kept out of Time Machine, and existing files are cleaned
+  on upgrade.
+- An app you have switched Sandalphon off in is also left alone in its pop-up panels, such as a password
+  manager's quick-access window.
+- Updates are signature-checked before they are unpacked; the build pins its CI actions to exact commits.
+
+### Fixed
+- A hand-edited learned-words file could crash the app at launch.
+- Text put in by dictation or a text expander could be overwritten by a pending look-back fix.
+
 ## [1.2.0] - 2026-11-28
 
 ### Added
