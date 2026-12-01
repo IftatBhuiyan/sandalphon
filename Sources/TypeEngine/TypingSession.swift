@@ -46,6 +46,8 @@ public final class TypingSession {
     /// Fix two-word slips ("could of", "a apple", "the the") and stray spaces before commas.
     public var grammarEnabled = true
     public var doubleSpacePeriod = true
+    /// A slipped second space has just been dropped; the next key clears this.
+    private var extraSpaceDropped = false
     /// Set when a second space has just been typed after this word: the caller may turn it into ". "
     /// once it has confirmed the field really ends with the word and two spaces.
     public private(set) var doubleSpaceCandidate: String?
@@ -151,6 +153,7 @@ public final class TypingSession {
     /// Caret moved, focus changed, or a shortcut ran: forget everything.
     public func reset() {
         word = ""
+        extraSpaceDropped = false
         context = []
         suggestions = []
         dirty = false
@@ -214,6 +217,7 @@ public final class TypingSession {
     /// A letter or in-word apostrophe (`.word`), or any other non-delimiter character (`.other`).
     public func character(_ ch: Character) {
         lastCorrection = nil
+        extraSpaceDropped = false
         if rawToken.count < 64 { rawToken.append(ch) }
         autoSpacePending = false
         afterSpace = false
@@ -241,6 +245,17 @@ public final class TypingSession {
 
     /// Space, newline or closing punctuation. A non-nil result must be applied instead of the key itself.
     public func delimiter(_ ch: Character) -> Edit? {
+        // A second space after a word that hardly ever ends a sentence ("want to  keep") is a slip of the thumb.
+        // It is dropped before anything else is touched, so the session stays exactly as it was after the
+        // first space (Backspace still undoes a correction, "to  to" is still seen as a repeat). Once only:
+        // a third press goes through.
+        if ch == " ", word.isEmpty, !dirty, spaceRun == 1, !extraSpaceDropped, doubleSpacePeriod, autocorrectEnabled,
+           let prev = prevRaw, engine.rarelyEndsSentence(prev) {
+            extraSpaceDropped = true
+            return Edit(deleteCount: 0, insert: "", repostKey: false)
+        }
+        let droppedBefore = extraSpaceDropped
+        extraSpaceDropped = false
         var edit: Edit?
         let isSpace = ch == " " || ch == "\t"
         doubleSpaceCandidate = nil
@@ -314,14 +329,6 @@ public final class TypingSession {
             atFieldStart = false
         }
 
-        // A second space after a word that hardly ever ends a sentence ("want to  keep") is a slip of the thumb:
-        // it is dropped, where it would otherwise have turned into a full stop and a capital.
-        if ch == " ", committed == nil, spaceRun == 1, doubleSpacePeriod, autocorrectEnabled, word.isEmpty,
-           let prev = prevRaw, engine.rarelyEndsSentence(prev) {
-            spaceRun = 2
-            return Edit(deleteCount: 0, insert: "", repostKey: false)
-        }
-
         word = ""
         wordStart = nil
         doc.append(ch)
@@ -335,7 +342,7 @@ public final class TypingSession {
                 spaceRun = 1
             } else if spaceRun >= 1 {
                 spaceRun += 1
-                if spaceRun == 2, doubleSpacePeriod, autocorrectEnabled, let prev = prevRaw { doubleSpaceCandidate = prev }
+                if spaceRun == 2, !droppedBefore, doubleSpacePeriod, autocorrectEnabled, let prev = prevRaw { doubleSpaceCandidate = prev }
             } else {
                 prevRaw = nil
             }
