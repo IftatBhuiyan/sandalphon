@@ -16,12 +16,13 @@ left are wrong.
 The dataset is free for non-commercial use with attribution, which is not compatible with redistributing it
 here, so **neither the data nor anything derived from it is in this repository**. To run the benchmark:
 
-1. Download `Keystrokes.zip` (1.5 GB) from the page above.
-2. Turn it into lines of `what was meant<TAB>what was typed`, the same number of words on each side, keeping
-   only sentences made of ordinary words. Shuffle them and split them in two: one half to develop against, one
-   half kept unseen for reporting.
-3. `SANDALPHON_REAL=/path/to/file.tsv scripts/benchmark.sh`, or
-   `sandalphon-eval Data --real /path/to/file.tsv [--limit N] [--verbose]`.
+1. Download `Keystrokes.zip` (1.5 GB) from the page above, to a folder outside this repository.
+2. `python3 scripts/prepare_real_typing.py Keystrokes.zip OUT_DIR` (about four minutes). It writes lines of
+   `what was meant<TAB>what was typed`, the same number of words on each side, keeping only sentences made of
+   ordinary words, then shuffles them with a fixed seed and splits them in two: `bench-dev.tsv` to develop
+   against and `bench-test.tsv` to keep unseen for reporting.
+3. `SANDALPHON_REAL=OUT_DIR/bench-dev.tsv scripts/benchmark.sh`, or
+   `sandalphon-eval Data --real OUT_DIR/bench-dev.tsv [--limit N] [--verbose]`.
 
 Each line is typed through a whole session, with corrections and the look-back pass, and the result is compared
 word by word with what was meant. The report breaks mistakes down by kind, by word length and by whether what
