@@ -54,6 +54,7 @@ final class Controller {
     private var appExcluded = false
     private var handsOff = false          // secure or search field, or a field of an excluded app
     private var lastFocusCheck: TimeInterval = 0
+    private var field: AXUIElement?        // the field the session's text belongs to
     private var excludedOwner = false      // the focused field belongs to an excluded app (a panel)
     private var singleLine = false
     private var shortcuts: [String: String] = [:]
@@ -691,12 +692,19 @@ final class Controller {
     private func noteField(_ info: FocusInfo?) {
         // A failed read says nothing about where focus is; inside an excluded app's panel, stay out until a
         // read shows focus has left it.
+        // Focus can move to another field with no click, key or app switch (a page or app can do it). What is
+        // known about the old field, and every correction made in it, must not be applied to the new one.
+        if let element = info?.element {
+            if let known = field, !CFEqual(known, element) { session?.reset() }
+            field = element
+        }
         if info == nil && excludedOwner { return }
         excludedOwner = info.map { settings.isExcluded($0.ownerBundleID) } ?? false
         handsOff = excludedOwner || (info.map { $0.isSecure || $0.isSearch } ?? false)
         singleLine = info?.isSingleLine ?? false
         session?.capitalizeFieldStart = !singleLine
-        session?.multiline = !singleLine
+        // Line breaks in a shortcut are typed only into a field known to take them.
+        session?.multiline = info.map { !$0.isSingleLine } ?? false
     }
 
     /// Runs once the key has been released to the app: compute suggestions, then locate the caret and

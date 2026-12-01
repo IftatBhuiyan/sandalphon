@@ -37,3 +37,7 @@ if [[ -n "${SANDALPHON_HELDOUT:-}" ]]; then
   echo "== Confusable real words (their/there, your/you're...) in held-out sentences =="
   $EVAL Data --confusables "$SANDALPHON_HELDOUT" | tail -n +2
 fi
+if [[ -n "${SANDALPHON_REAL:-}" ]]; then
+  echo "== Real typing: mistakes real people left in finished sentences =="
+  $EVAL Data --real "$SANDALPHON_REAL" | tail -n +2
+fi
