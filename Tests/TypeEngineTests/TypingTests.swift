@@ -283,6 +283,18 @@ final class TypingTests: XCTestCase {
         s.capitalizeSentences = false
         XCTAssertEqual(s.simulate(typing: "i;m \u{8}"), "I;m ")
         XCTAssertEqual(s.simulate(typing: "i;m here "), "I;m here ")
+        // Inside quotes too.
+        XCTAssertEqual(type("she said \"don;t\" twice "), "she said \"don't\" twice ")
+        // Undoing the correction before the semicolon cancels the join: nothing is deleted by mistake.
+        let u = session()
+        u.capitalizeSentences = false
+        XCTAssertEqual(u.simulate(typing: "we shoud;\u{8}ve "), "we shoud;ve ")
+        // Only the whole word is learned, not the stem as a word of its own.
+        let l = session()
+        l.capitalizeSentences = false
+        _ = l.simulate(typing: "we couldn;t go ")
+        XCTAssertEqual(l.engine.user.count("couldn"), 0)
+        XCTAssertEqual(l.engine.user.count("couldn't"), 1)
         // A shortcut that happens to be a stem still expands at the semicolon.
         let t = session()
         t.capitalizeSentences = false

@@ -149,7 +149,8 @@ public final class TypingSession {
         if ch.isLetter { return .word }
         if ch == "'" || ch == "\u{2019}" { return word.isEmpty ? .other : .word }
         if ch == " " || ch.isNewline || ch == "\t" { return .delimiter }
-        if TypingSession.closers.contains(ch) { return word.isEmpty && ch == "\"" ? .other : .delimiter }
+        // (A straight quote opens when nothing precedes it, except right after "don;t", where it closes.)
+        if TypingSession.closers.contains(ch) { return word.isEmpty && semicolonTail.isEmpty && ch == "\"" ? .other : .delimiter }
         return .other
     }
 
@@ -314,9 +315,15 @@ public final class TypingSession {
             doc += mended
             edit = Edit(deleteCount: typed.count, insert: mended, repostKey: true)
             if !ch.isNewline { lastCorrection = (typed, mended, String(ch), false) }
-            commit(mended)
+            // The stem was learned as a word at the semicolon; it is the whole word that was typed.
+            if learningEnabled { engine.relearn(from: stem, to: mended, context: context) }
+            context.append(normalize(mended))
+            if context.count > 3 { context.removeFirst(context.count - 3) }
             committed = mended
             dirty = false
+            // The text no longer matches the keys typed, so nothing up to the next space can be a shortcut.
+            rawToken = ""
+            rawTokenBroken = !ch.isWhitespace
         } else if !word.isEmpty && !dirty {
             var final = word
             if autocorrectEnabled {
@@ -462,6 +469,8 @@ public final class TypingSession {
 
     /// Backspace. A non-nil result undoes the last autocorrection and must be applied instead of the key.
     public func backspace() -> Edit? {
+        semicolonStem = nil   // whatever was before the semicolon may be about to change
+        semicolonTail = ""
         autoSpacePending = false
         afterSpace = false
         prevRaw = nil
@@ -699,6 +708,8 @@ public final class TypingSession {
     /// and remembers not to make it again. Returns how to edit the field, or nil if it cannot be done in place,
     /// in which case the word is still remembered.
     public func revert(_ id: Int? = nil) -> RetroFix? {
+        semicolonStem = nil
+        semicolonTail = ""
         let found: Int?
         if let id { found = history.firstIndex { $0.id == id } } else { found = latestRevertible.flatMap { id in history.firstIndex { $0.id == id } } }
         guard let index = found else { return nil }
