@@ -180,6 +180,23 @@ final class TypingTests: XCTestCase {
         }
     }
 
+    func testLookBackRewritesTheTailOnlyWhenSafe() {
+        typealias Fix = TypingSession.RetroFix
+        XCTAssertTrue(Fix(back: 4, deleteCount: 4, insert: "from", tail: " the").canRewriteTail)
+        XCTAssertTrue(Fix(back: 11, deleteCount: 4, insert: "from", tail: " the store.").canRewriteTail)
+        // Typing these again could do something: a line break, a picker, a double-space full stop.
+        XCTAssertFalse(Fix(back: 5, deleteCount: 4, insert: "from", tail: " the\n").canRewriteTail)
+        XCTAssertFalse(Fix(back: 6, deleteCount: 4, insert: "from", tail: " @sam ").canRewriteTail)
+        XCTAssertFalse(Fix(back: 6, deleteCount: 4, insert: "from", tail: " the  ").canRewriteTail)
+        // The app may have turned this apostrophe into a curly one; typing it again would undo that.
+        XCTAssertFalse(Fix(back: 6, deleteCount: 3, insert: "the", tail: " dog's").canRewriteTail)
+        // Too far back, or the text behind the caret is not fully known.
+        XCTAssertFalse(Fix(back: 60, deleteCount: 4, insert: "from", tail: String(repeating: "a", count: 60)).canRewriteTail)
+        XCTAssertFalse(Fix(back: 9, deleteCount: 4, insert: "from", tail: " the").canRewriteTail)
+        // End to end, the rewritten text is exactly what the caret-stepping way produced.
+        XCTAssertEqual(type("we got it form the store today "), "we got it from the store today ")
+    }
+
     func testLeavesGoodTextAlone() {
         let text = "The quick brown fox jumps over the lazy dog. I think we should meet at noon, it's fine. "
         XCTAssertEqual(type(text), text)
