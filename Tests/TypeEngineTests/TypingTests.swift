@@ -211,6 +211,17 @@ final class TypingTests: XCTestCase {
         }
     }
 
+    func testPhraseFixesRespectKeptWordsAndCapitals() {
+        XCTAssertEqual(type("i think your going to love it "), "I think you're going to love it ")
+        // Typed in capitals on purpose.
+        XCTAssertEqual(type("YOUR GOING HOME "), "YOUR GOING HOME ")
+        // A word the user said to leave alone is left alone inside a phrase too.
+        let s = session()
+        s.capitalizeSentences = false
+        s.engine.keep(word: "your")
+        XCTAssertEqual(s.simulate(typing: "about your going to prison "), "about your going to prison ")
+    }
+
     func testLeavesGoodTextAlone() {
         let text = "The quick brown fox jumps over the lazy dog. I think we should meet at noon, it's fine. "
         XCTAssertEqual(type(text), text)

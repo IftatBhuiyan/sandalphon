@@ -644,7 +644,9 @@ public final class Engine {
     /// Returns the text that should replace both words, or nil.
     public func pairFix(prev: String, word: String) -> String? {
         let p = normalize(prev), w = normalize(word)
-        guard !p.isEmpty, !w.isEmpty, !user.keep.contains(p + " " + w) else { return nil }
+        // Not when either word is one the user said to leave alone, and not in text typed in capitals.
+        guard !p.isEmpty, !w.isEmpty, !user.keep.contains(p + " " + w), !user.keep.contains(p), !user.keep.contains(w),
+              !(prev.count > 1 && CasePattern(prev) == .upper), !(word.count > 1 && CasePattern(word) == .upper) else { return nil }
         let capital = prev.first?.isUppercase == true && p != "i"
         func cased(_ s: String) -> String { capital ? s.prefix(1).uppercased() + s.dropFirst() : s }
 
