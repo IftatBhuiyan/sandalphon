@@ -169,6 +169,34 @@ final class TypingTests: XCTestCase {
         XCTAssertTrue(v.engine.user.keep.contains("teh"))
     }
 
+    func testFixesLongWordsWithSeveralSlips() {
+        // Typed fast without looking: two or three slips in one long word.
+        XCTAssertEqual(type("the unibveraiyt is closed "), "the university is closed ")
+        XCTAssertEqual(type("new tehnolpogy from the gvpoernment "), "new technology from the government ")
+        XCTAssertEqual(type("our develoopmenyrt team "), "our development team ")
+        // A rare but real long word is not a slip, however close it is to a common one.
+        for text in ["study of abiogenesis today ", "the ethnology department ", "a stemware cabinet "] {
+            XCTAssertEqual(type(text), text, text)
+        }
+    }
+
+    func testLookBackRewritesTheTailOnlyWhenSafe() {
+        typealias Fix = TypingSession.RetroFix
+        XCTAssertTrue(Fix(back: 4, deleteCount: 4, insert: "from", tail: " the").canRewriteTail)
+        XCTAssertTrue(Fix(back: 11, deleteCount: 4, insert: "from", tail: " the store.").canRewriteTail)
+        // Typing these again could do something: a line break, a picker, a double-space full stop.
+        XCTAssertFalse(Fix(back: 5, deleteCount: 4, insert: "from", tail: " the\n").canRewriteTail)
+        XCTAssertFalse(Fix(back: 6, deleteCount: 4, insert: "from", tail: " @sam ").canRewriteTail)
+        XCTAssertFalse(Fix(back: 6, deleteCount: 4, insert: "from", tail: " the  ").canRewriteTail)
+        // The app may have turned this apostrophe into a curly one; typing it again would undo that.
+        XCTAssertFalse(Fix(back: 6, deleteCount: 3, insert: "the", tail: " dog's").canRewriteTail)
+        // Too far back, or the text behind the caret is not fully known.
+        XCTAssertFalse(Fix(back: 60, deleteCount: 4, insert: "from", tail: String(repeating: "a", count: 60)).canRewriteTail)
+        XCTAssertFalse(Fix(back: 9, deleteCount: 4, insert: "from", tail: " the").canRewriteTail)
+        // End to end, the rewritten text is exactly what the caret-stepping way produced.
+        XCTAssertEqual(type("we got it form the store today "), "we got it from the store today ")
+    }
+
     func testLeavesGoodTextAlone() {
         let text = "The quick brown fox jumps over the lazy dog. I think we should meet at noon, it's fine. "
         XCTAssertEqual(type(text), text)
@@ -187,6 +215,22 @@ final class TypingTests: XCTestCase {
         s.capitalizeSentences = false
         XCTAssertEqual(s.simulate(typing: "teh \u{8}"), "teh ")
         XCTAssertEqual(s.simulate(typing: "teh cat "), "teh cat ")
+    }
+
+    func testHiddenSuggestionsChangeNothingTyped() {
+        // With suggestions hidden (the default in the app) nothing is offered, corrections are identical,
+        // and asking for suggestions still produces them.
+        let text = "teh quick brown fox, i dont knwo. we got it form the store adn definately recieve it tomorow "
+        let hidden = session()
+        hidden.suggestionsVisible = false
+        XCTAssertEqual(hidden.simulate(typing: text), session().simulate(typing: text))
+        var buffer = ""
+        for ch in "see you tomor" { hidden.type(ch, into: &buffer) }
+        hidden.updateSuggestions()
+        XCTAssertTrue(hidden.suggestions.isEmpty)
+        hidden.eager = true
+        hidden.updateSuggestions()
+        XCTAssertEqual(hidden.suggestions.first?.text, "tomorrow")
     }
 
     func testTabAcceptsCompletionAndSmartPunctuation() {

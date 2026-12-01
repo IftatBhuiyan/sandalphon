@@ -202,6 +202,7 @@ final class Controller {
     private func applySettings() {
         session?.autocorrectEnabled = settings.autocorrect
         session?.suggestionsEnabled = settings.mode != .never
+        session?.suggestionsVisible = settings.mode == .whileTyping
         session?.predictionsEnabled = settings.predictions
         session?.capitalizeSentences = settings.capitalizeSentences
         session?.grammarEnabled = settings.grammar
@@ -315,10 +316,16 @@ final class Controller {
             break
         }
 
+        // Room for more than one character, so text put in by something else (dictation, a text expander) is
+        // seen for what it is rather than cut down to look like a single key.
         var length = 0
-        var chars = [UniChar](repeating: 0, count: 4)
-        event.keyboardGetUnicodeString(maxStringLength: 4, actualStringLength: &length, unicodeString: &chars)
+        var chars = [UniChar](repeating: 0, count: 32)
+        event.keyboardGetUnicodeString(maxStringLength: 32, actualStringLength: &length, unicodeString: &chars)
         guard length > 0 else { return pass } // dead key: the real character comes with the next press
+        if length >= 32 { // more text than fits: certainly not one key, and not something we can follow
+            caretMoved()
+            return pass
+        }
         var string = String(utf16CodeUnits: chars, count: length)
         // If the event's text is just what the bare key produces, work out what the key plus its modifiers
         // really types. Text that has nothing to do with the key code was put there on purpose (dictation,
@@ -329,6 +336,9 @@ final class Controller {
         }
         guard string.count == 1, let ch = string.first, let scalar = ch.unicodeScalars.first,
               scalar.value >= 0x20, scalar.value != 0x7F, !(0xF700...0xF8FF).contains(scalar.value) else {
+            // Several characters in one event (dictation, a text expander): text we cannot follow is going in,
+            // so nothing known about the field holds any more, least of all a fix waiting to be applied.
+            if string.count > 1 { caretMoved() }
             return pass
         }
         if handsOff {
@@ -451,7 +461,14 @@ final class Controller {
     }
 
     /// Steps back to an earlier word, replaces it, and returns to where the caret was.
+    /// Changes a word behind the caret. Where it is safe, everything from the word to the caret is deleted
+    /// and typed again in one burst, so the caret never visibly travels and nothing typed meanwhile can land
+    /// in the wrong place. Otherwise the caret steps back with the arrow keys, makes the change and returns.
     private func inject(_ fix: TypingSession.RetroFix) {
+        if fix.canRewriteTail {
+            inject(Edit(deleteCount: fix.back + fix.deleteCount, insert: fix.insert + fix.tail, repostKey: false), then: nil)
+            return
+        }
         func tap(_ key: Int, times: Int) {
             for _ in 0..<times {
                 for down in [true, false] {
@@ -483,7 +500,9 @@ final class Controller {
         }
         var units = Array(edit.insert.utf16)
         while !units.isEmpty {
-            let chunk = Array(units.prefix(20))
+            var chunk = Array(units.prefix(20))
+            // Never part a surrogate pair: half a character per event arrives as two broken ones.
+            if chunk.count < units.count, let last = chunk.last, UTF16.isLeadSurrogate(last) { chunk.removeLast() }
             units.removeFirst(chunk.count)
             for down in [true, false] {
                 let e = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down)
