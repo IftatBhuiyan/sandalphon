@@ -25,6 +25,14 @@ errors on the first letter cost more.
 - *Deciding to change a word outright* takes more than being the best candidate: it must be clearly ahead of
   the runner-up, cheap enough to be a plausible slip, and a reasonably common word. Unknown capitalised words
   mid-sentence are treated as names and left alone.
+- *Several slips in a long word.* A word of eight letters or more may be accepted at a higher cost (1.9, plus 0.2
+  per extra letter, though the candidate search itself stops at 2.4) when no other candidate comes within twice
+  the usual margin and the typed word contains a three-letter run, counting the word's edges, that occurs in
+  fewer than three known words. That is a heuristic: such a run usually marks a slip, while a rare but real word
+  is usually made of ordinary ones.
+- *Short slips.* A non-word of two or three letters beyond the usual limit is fixed only when the previous
+  word (not the start of a sentence) has been seen at least 100 times with the candidate, and the candidate is
+  a very common word.
 - `reconsider` re-scores a finished word with the words on both sides of it, for the look-back pass.
 - `pairFix` handles slips that only show with two words side by side (*could of*, *a apple*, *the the*).
 
@@ -36,7 +44,9 @@ space.
 
 **`UserModel`** holds what has been learned: word, pair and triple counts, words whose correction was undone,
 and how unknown words are capitalised. A slip that gets corrected is taken back out, so mistakes are not
-learned as habits.
+learned as habits. `persisted()` writes only words and phrases used more than once, plus every undone correction
+and the names seeded from the Mac account; the file is excluded from Time Machine, and counts read back from it
+are clamped.
 
 ## The app (`Sources/Sandalphon`)
 
@@ -44,22 +54,40 @@ learned as habits.
 
 - The event tap, the `TypingSession` and the engine live on one dedicated high-priority thread. Handling a
   key is in-memory work only.
-- Suggestions and the look-back plan are computed after the key has been passed on.
-- The Accessibility API is slow and cross-process, so it is only called from a separate queue. Its results
-  are applied only if no key has arrived in the meantime.
+- Suggestions and the look-back plan are computed after the key has been passed on. While suggestions are
+  hidden (the default), unasked-for completions and predictions are skipped; ⌥ Esc computes them on demand.
+- Saving the learned words takes a copy on the key thread and writes it on a background queue, so a key never
+  waits for the disk.
+- The Accessibility API is slow and cross-process, so it is only called from a separate queue. Most of what it
+  returns is used only if no key has arrived in the meantime; whether the field is one to stay out of is updated
+  from any result.
 - The suggestion bar is drawn on the main thread.
 
-**Safety checks.** After each key, the text before the caret is read back and compared with what the session
-believes was typed. On a mismatch (an app that autocompletes, a selection, a slow field) the session goes
-hands-off. A look-back revision is only armed after such a check has confirmed the last 100 characters, and it
-is injected immediately ahead of the next key so it cannot interleave with typing.
+**Safety checks.** Shortly after a key, when no other key has arrived, the text before the caret is read back
+and compared with the word the session believes is being typed. On a mismatch (an app that autocompletes, a
+selection, a slow field) the session goes hands-off; where the field's text is not available, the check is
+skipped. A look-back revision is armed only after a separate check has confirmed up to the last 100 tracked
+characters, and it is applied ahead of the next eligible key so it cannot interleave with typing. A key event carrying more
+than one character (dictation, a text expander) resets everything, since that text cannot be followed.
+
+**Fixing an earlier word.** When the text between the word and the caret is short, plain, one-line text, the
+fix posts deletes back to the word and then the word and the rest as text, in one burst at the caret, instead
+of moving the caret with arrow keys.
+Anything that could do something when typed again (a line break, an apostrophe the app may have curled, an
+`@`, two spaces, more than 48 characters) uses the arrow keys instead: step back, change the word, step forward.
+
+**Shimmer.** After a look-back fix, `FocusReader` finds where the new word stands on screen, checking that it is
+followed by exactly the text typed after it, and `ShimmerOverlay` sweeps light through the word's own letter
+shapes in a click-through panel, using the app's font when it reports one and the system font otherwise. It
+appears only where the app reports usable text positions, and is cancelled by a click, an app switch or a key
+that moves the caret.
 
 **`KeyTranslator`** converts key code plus modifiers into a character with the current keyboard layout, because
 the string carried by a key event does not always reflect its own modifier flags.
 
 **`FocusReader`** wraps the Accessibility calls: focused element, role, text before the caret, caret
-rectangle (with the text-marker API for web content), and whether the field is a password, search or address
-field.
+rectangle (with the text-marker API for web content), whether the field is a password, search or address
+field, and which app owns it (a panel can take keys without its app becoming frontmost).
 
 ## Adding a language
 
