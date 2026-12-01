@@ -551,7 +551,7 @@ private struct ShortcutsPane: View {
         }
         .formStyle(.grouped)
         .sheet(item: $editing) { s in
-            ShortcutEditor(shortcut: s, takenKeys: state.shortcuts.filter { $0.id != s.id }.map(\.key)) { saved in
+            ShortcutEditor(shortcut: s, isNew: !state.shortcuts.contains { $0.id == s.id }, takenKeys: state.shortcuts.filter { $0.id != s.id }.map(\.key)) { saved in
                 var list = state.shortcuts
                 if let i = list.firstIndex(where: { $0.id == saved.id }) { list[i] = saved } else { list.append(saved) }
                 state.updateShortcuts(list)
@@ -563,6 +563,8 @@ private struct ShortcutsPane: View {
 private struct ShortcutEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State var shortcut: Shortcut
+    /// Whether this is a shortcut being added, as opposed to one already in the list.
+    let isNew: Bool
     let takenKeys: [String]
     let save: (Shortcut) -> Void
 
@@ -571,7 +573,7 @@ private struct ShortcutEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(takenKeys.count == 0 && shortcut.key.isEmpty ? "New Shortcut" : "Shortcut")
+            Text(isNew ? "New Shortcut" : "Edit Shortcut")
                 .font(.headline)
             LabeledContent("Shortcut") {
                 TextField("", text: $shortcut.key, prompt: Text(";addr"))
