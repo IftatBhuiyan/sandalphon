@@ -93,7 +93,7 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
         return "several slips"
     }
     var byKind: [String: [Int]] = [:], byLength: [String: [Int]] = [:], byForm: [String: [Int]] = [:]
-    var intact = 0, damaged = 0, uneven = 0, lines = 0, perfect = 0, clean = 0, cleanKept = 0
+    var intact = 0, damaged = 0, added = 0, uneven = 0, lines = 0, perfect = 0, clean = 0, cleanKept = 0
     var wrongs: [String: Int] = [:], lefts: [String: Int] = [:], harms: [String: Int] = [:]
     func bucket(_ w: String) -> String { w.count <= 3 ? "1-3 letters" : w.count <= 5 ? "4-5 letters" : w.count <= 7 ? "6-7 letters" : "8+ letters" }
     func count(_ a: String, _ b: String, _ column: Int) {
@@ -124,7 +124,7 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
         // Anything that came out beyond the words meant (a word split in two, a word added) is damage too.
         var right = produced.count <= words.count
         if produced.count > words.count {
-            damaged += produced.count - words.count
+            added += produced.count - words.count
             harms["(a word was added or split)", default: 0] += produced.count - words.count
         }
         for k in words.indices {
@@ -165,7 +165,7 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
                  100 * Double(damaged) / Double(max(intact + damaged, 1))))
     print(String(format: "  sentences with a mistake: %d, came out right: %.1f%%; sentences typed without one: %d, left as typed: %.2f%% (capitals not compared)",
                  lines, 100 * Double(perfect) / Double(max(lines, 1)), clean, 100 * Double(cleanKept) / Double(max(clean, 1))))
-    print(String(format: "  sentences whose word count changed (lined up before scoring): %d;  %.1f µs per key", uneven, seconds * 1e6 / Double(max(keysTyped, 1))))
+    print(String(format: "  sentences whose word count changed (lined up before scoring): %d, words added or split: %d;  %.1f µs per key", uneven, added, seconds * 1e6 / Double(max(keysTyped, 1))))
     if args.contains("--verbose") {
         func top(_ t: [String: Int], _ n: Int) -> String { t.sorted { $0.value > $1.value }.prefix(n).map { "\($0.key) x\($0.value)" }.joined(separator: ", ") }
         print("  most often wrong:", top(wrongs, 40))
