@@ -83,7 +83,7 @@ final class FocusReader {
     /// Where on screen `word` stands, when it ends about `back` characters before the caret. A few more keys
     /// may have been typed since `back` was counted, so nearby positions are tried and the text is checked.
     /// Nil if the app does not report positions (most web content) or the word is not found there.
-    func bounds(of word: String, endingBack back: Int) -> (rect: CGRect, font: NSFont?)? {
+    func bounds(of word: String, followedBy tail: String, endingBack back: Int) -> (rect: CGRect, font: NSFont?)? {
         var found = attribute(system, kAXFocusedUIElementAttribute as String)
         if found == nil, frontPID != 0 {
             found = attribute(AXUIElementCreateApplication(frontPID), kAXFocusedUIElementAttribute as String)
@@ -94,10 +94,12 @@ final class FocusReader {
         var range = CFRange()
         guard AXValueGetValue(sel as! AXValue, .cfRange, &range), range.length == 0 else { return nil }
         let length = (word as NSString).length
+        let expected = word + tail, expectedLength = (expected as NSString).length
         for extra in 0...3 {
+            // The word must be followed by exactly what was typed after it, or it is some other "to".
             let start = range.location - back - extra - length
-            guard start >= 0, let r = rangeValue(start, length),
-                  parameterized(el, kAXStringForRangeParameterizedAttribute as String, r) as? String == word else { continue }
+            guard start >= 0, let whole = rangeValue(start, expectedLength), let r = rangeValue(start, length),
+                  parameterized(el, kAXStringForRangeParameterizedAttribute as String, whole) as? String == expected else { continue }
             guard let b = rect(parameterized(el, kAXBoundsForRangeParameterizedAttribute as String, r)), b.height > 1 else { return nil }
             // Native text views report the font; web content usually does not.
             var font: NSFont?

@@ -81,11 +81,22 @@ final class ShimmerOverlay {
             move.toValue = bounds.width
             move.duration = 0.45
             move.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            move.fillMode = .forwards // stay off the far edge while the glow fades
+            move.isRemovedOnCompletion = false
             sweep.add(move, forKey: "sweep")
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
             guard let self, self.generation == current else { return }
-            self.panel.orderOut(nil)
+            self.cancel()
         }
+    }
+
+    /// Hides the shimmer at once (focus moved elsewhere) and forgets the word it was drawing.
+    func cancel() {
+        generation += 1
+        glow.removeAllAnimations()
+        sweep.removeAllAnimations()
+        letters.string = nil
+        panel.orderOut(nil)
     }
 }

@@ -446,13 +446,19 @@ final class Controller {
 
     /// Steps back to an earlier word, replaces it, and returns to where the caret was.
     private lazy var shimmerOverlay = ShimmerOverlay() // made and used on the main thread only
+    private var shimmerEpoch = 0                       // key thread; moves on whenever the caret may have
 
     /// Shimmers the letters of the word a look-back fix has just changed, where the app reports its position.
     private func shimmer(over fix: TypingSession.RetroFix) {
         guard settings.shimmer, !fix.insert.isEmpty else { return }
+        let epoch = shimmerEpoch
         axQueue.asyncAfter(deadline: .now() + 0.06) {
-            guard let found = self.reader.bounds(of: fix.insert, endingBack: fix.back) else { return }
-            DispatchQueue.main.async { self.shimmerOverlay.flash(fix.insert, over: found.rect, font: found.font) }
+            guard let found = self.reader.bounds(of: fix.insert, followedBy: fix.tail, endingBack: fix.back) else { return }
+            self.onKeyThread {
+                // A click or a switch of app since then: the word is no longer where it was found.
+                guard epoch == self.shimmerEpoch else { return }
+                DispatchQueue.main.async { self.shimmerOverlay.flash(fix.insert, over: found.rect, font: found.font) }
+            }
         }
     }
 
@@ -588,6 +594,10 @@ final class Controller {
     /// The caret may have moved: drop what we know and look at the field again shortly.
     private func caretMoved() {
         generation &+= 1
+        if settings.shimmer {
+            shimmerEpoch &+= 1
+            DispatchQueue.main.async { self.shimmerOverlay.cancel() }
+        }
         requested = false
         selectionItems = nil
         blind = false
