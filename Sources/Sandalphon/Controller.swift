@@ -20,6 +20,8 @@ struct Settings {
     var grammar = true
     var doubleSpacePeriod = true
     var retro = true
+    /// A brief glow over a word changed behind the caret.
+    var shimmer = true
     var excluded: Set<String> = Settings.defaultExcluded
 
     /// Terminals, code editors and password managers: prose correction does more harm than good there.
@@ -340,6 +342,7 @@ final class Controller {
         var held = false
         if let fix = session.takeRetro() {
             inject(fix)
+            shimmer(over: fix)
             held = true
         }
         if session.kind(of: ch) == .delimiter {
@@ -437,6 +440,17 @@ final class Controller {
     }
 
     /// Steps back to an earlier word, replaces it, and returns to where the caret was.
+    private lazy var shimmerOverlay = ShimmerOverlay() // made and used on the main thread only
+
+    /// Glows briefly over the word a look-back fix has just changed, where the app reports its position.
+    private func shimmer(over fix: TypingSession.RetroFix) {
+        guard settings.shimmer, !fix.insert.isEmpty else { return }
+        axQueue.asyncAfter(deadline: .now() + 0.06) {
+            guard let rect = self.reader.bounds(of: fix.insert, endingBack: fix.back) else { return }
+            DispatchQueue.main.async { self.shimmerOverlay.flash(over: rect) }
+        }
+    }
+
     /// Changes a word behind the caret. Where it is safe, everything from the word to the caret is deleted
     /// and typed again in one burst, so the caret never visibly travels and nothing typed meanwhile can land
     /// in the wrong place. Otherwise the caret steps back with the arrow keys, makes the change and returns.

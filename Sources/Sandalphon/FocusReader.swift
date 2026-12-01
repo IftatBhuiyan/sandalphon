@@ -80,6 +80,30 @@ final class FocusReader {
         return flipped(b.width > 2 ? b : CGRect(x: b.maxX, y: b.minY, width: 1, height: b.height))
     }
 
+    /// Where on screen `word` stands, when it ends about `back` characters before the caret. A few more keys
+    /// may have been typed since `back` was counted, so nearby positions are tried and the text is checked.
+    /// Nil if the app does not report positions (most web content) or the word is not found there.
+    func bounds(of word: String, endingBack back: Int) -> CGRect? {
+        var found = attribute(system, kAXFocusedUIElementAttribute as String)
+        if found == nil, frontPID != 0 {
+            found = attribute(AXUIElementCreateApplication(frontPID), kAXFocusedUIElementAttribute as String)
+        }
+        guard let focused = found, CFGetTypeID(focused) == AXUIElementGetTypeID() else { return nil }
+        let el = focused as! AXUIElement
+        guard let sel = attribute(el, kAXSelectedTextRangeAttribute as String), CFGetTypeID(sel) == AXValueGetTypeID() else { return nil }
+        var range = CFRange()
+        guard AXValueGetValue(sel as! AXValue, .cfRange, &range), range.length == 0 else { return nil }
+        let length = (word as NSString).length
+        for extra in 0...3 {
+            let start = range.location - back - extra - length
+            guard start >= 0, let r = rangeValue(start, length),
+                  parameterized(el, kAXStringForRangeParameterizedAttribute as String, r) as? String == word else { continue }
+            guard let b = rect(parameterized(el, kAXBoundsForRangeParameterizedAttribute as String, r)), b.height > 1 else { return nil }
+            return flipped(b)
+        }
+        return nil
+    }
+
     func read() -> FocusInfo? {
         // The system-wide lookup sometimes fails (Chrome, or while a system dialog is up); asking the
         // frontmost app directly still works.
