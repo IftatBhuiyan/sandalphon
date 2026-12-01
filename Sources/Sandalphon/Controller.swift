@@ -303,11 +303,13 @@ final class Controller {
             break
         }
 
+        // Room for more than one character, so text put in by something else (dictation, a text expander) is
+        // seen for what it is rather than cut down to look like a single key.
         var length = 0
-        var chars = [UniChar](repeating: 0, count: 4)
-        event.keyboardGetUnicodeString(maxStringLength: 4, actualStringLength: &length, unicodeString: &chars)
+        var chars = [UniChar](repeating: 0, count: 32)
+        event.keyboardGetUnicodeString(maxStringLength: 32, actualStringLength: &length, unicodeString: &chars)
         guard length > 0 else { return pass } // dead key: the real character comes with the next press
-        var string = String(utf16CodeUnits: chars, count: length)
+        var string = String(utf16CodeUnits: chars, count: min(length, 32))
         // If the event's text is just what the bare key produces, work out what the key plus its modifiers
         // really types. Text that has nothing to do with the key code was put there on purpose (dictation,
         // text expanders) and is taken as is.
@@ -317,6 +319,9 @@ final class Controller {
         }
         guard string.count == 1, let ch = string.first, let scalar = ch.unicodeScalars.first,
               scalar.value >= 0x20, scalar.value != 0x7F, !(0xF700...0xF8FF).contains(scalar.value) else {
+            // Several characters in one event (dictation, a text expander): text we cannot follow is going in,
+            // so nothing known about the field holds any more, least of all a fix waiting to be applied.
+            if string.count > 1 { caretMoved() }
             return pass
         }
         if handsOff {
@@ -490,7 +495,9 @@ final class Controller {
         }
         var units = Array(edit.insert.utf16)
         while !units.isEmpty {
-            let chunk = Array(units.prefix(20))
+            var chunk = Array(units.prefix(20))
+            // Never part a surrogate pair: half a character per event arrives as two broken ones.
+            if chunk.count < units.count, let last = chunk.last, UTF16.isLeadSurrogate(last) { chunk.removeLast() }
             units.removeFirst(chunk.count)
             for down in [true, false] {
                 let e = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down)
