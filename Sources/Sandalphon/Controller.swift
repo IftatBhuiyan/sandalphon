@@ -451,7 +451,7 @@ final class Controller {
 
     /// Steps back to an earlier word, replaces it, and returns to where the caret was.
     private lazy var shimmerOverlay = ShimmerOverlay() // made and used on the main thread only
-    private var shimmerEpoch = 0                       // key thread; moves on whenever the caret may have
+    private var shimmerEpoch = 0                       // key thread; moves on whenever the caret may have moved
 
     /// Shimmers the letters of the word a look-back fix has just changed, where the app reports its position.
     private func shimmer(over fix: TypingSession.RetroFix) {
