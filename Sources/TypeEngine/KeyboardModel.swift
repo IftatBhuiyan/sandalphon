@@ -70,7 +70,8 @@ struct KeyboardModel {
     /// Largest total cost we are willing to consider for a typed word of this length.
     static func maxCost(length n: Int) -> Float {
         switch n {
-        case 0...2: return 0.6
+        case 0...1: return 0.6
+        case 2: return 0.95 // far enough to find "the" for "te"; whether to use it is decided with context
         case 3: return 0.95
         case 4: return 1.1
         case 5, 6: return 1.5

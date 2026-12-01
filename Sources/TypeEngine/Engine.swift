@@ -78,6 +78,11 @@ public final class Engine {
     /// under the stricter conditions in `decide`. Set SANDALPHON_SEVERAL_SLIPS=0 for the old behaviour.
     var severalSlips: Float = env("SANDALPHON_SEVERAL_SLIPS") ?? 1.9
     var severalSlipsPerLetter: Float = 0.2
+    /// Two or three letters that are not a word: how far the fix may be when the word before supports it, how
+    /// often that pair must have been seen, and how common the fix must be. SANDALPHON_TINY_CTX=0 switches it off.
+    var tinyWithContext: Float = env("SANDALPHON_TINY_CTX") ?? 0.95
+    var tinyPair: Float = 100
+    var tinyCommon: Float = -9
     /// Pseudo-count that keeps rarely seen previous words from producing overconfident bigram estimates.
     private let bigramPrior: Float = 5e7
     private let probFloor: Float = 1e-12
@@ -370,8 +375,16 @@ public final class Engine {
         // word for no measurable gain.)
         let limit = t.count >= 8 && severalSlips > 0
             ? max(usual, severalSlips + severalSlipsPerLetter * Float(t.count - 8)) : usual
-        if best.cost > limit { return nil }
-        if best.cost > usual {
+        if t.count <= 3, best.cost > limit {
+            // Two or three letters that are not a word ("te", "yu", "wrk"). On their own they could be anything,
+            // an abbreviation as easily as a slip. They are fixed only when the word before points to one very
+            // common word: that pair must have been seen in conversation often.
+            guard tinyWithContext > 0, best.cost <= tinyWithContext, ctx.prev != Lexicon.startToken,
+                  let b = ctx.b, let bi = lexicon.index[best.key],
+                  lexicon.logP[Int(bi)] > tinyCommon,
+                  let seen = lexicon.conv2[Lexicon.key(b, bi)], seen >= tinyPair else { return nil }
+        } else if best.cost > limit { return nil }
+        if best.cost > usual, t.count >= 8 {
             if list.count > 1, best.score - list[1].score < margin * 2 { return nil }
             if lexicon.oddTrigrams(t) == 0 { return nil }
         }
@@ -767,7 +780,10 @@ public final class Engine {
         }
 
         var costs: [Int32: Float] = [:]
-        for m in fuzzy(t, maxCost: KeyboardModel.maxCost(length: t.count), prefixMode: false) {
+        // A two-letter word that is a word ("ai", "ok") is only ever swapped for a very near one, as before the
+        // search for two-letter slips was widened.
+        let reach: Float = t.count == 2 && typedKnown ? 0.6 : KeyboardModel.maxCost(length: t.count)
+        for m in fuzzy(t, maxCost: reach, prefixMode: false) {
             costs[m.word] = min(costs[m.word] ?? .infinity, m.cost)
         }
         let currentIndex = lexicon.index[lowerCurrent]
