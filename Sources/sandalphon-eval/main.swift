@@ -121,7 +121,12 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
         let out = aligned(words, produced)
         let hadSlip = words != typed
         if hadSlip { lines += 1 } else { clean += 1 }
-        var right = true
+        // Anything that came out beyond the words meant (a word split in two, a word added) is damage too.
+        var right = produced.count <= words.count
+        if produced.count > words.count {
+            damaged += produced.count - words.count
+            harms["(a word was added or split)", default: 0] += produced.count - words.count
+        }
         for k in words.indices {
             // Names and other words the engine capitalises are compared without case; apostrophes it adds count as right.
             if words[k] != typed[k] {

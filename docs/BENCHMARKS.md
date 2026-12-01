@@ -19,8 +19,8 @@ here, so **neither the data nor anything derived from it is in this repository**
 1. Download `Keystrokes.zip` (1.5 GB) from the page above, to a folder outside this repository.
 2. `python3 scripts/prepare_real_typing.py Keystrokes.zip OUT_DIR` (about four minutes). It writes lines of
    `what was meant<TAB>what was typed`, the same number of words on each side, keeping only sentences made of
-   ordinary words, then shuffles them with a fixed seed and splits them in two: `bench-dev.tsv` to develop
-   against and `bench-test.tsv` to keep unseen for reporting.
+   ordinary words, then splits them in two by sentence with a fixed seed, so no sentence is in both halves:
+   `bench-dev.tsv` to develop against and `bench-test.tsv` to keep unseen for reporting.
 3. `SANDALPHON_REAL=OUT_DIR/bench-dev.tsv scripts/benchmark.sh`, or
    `sandalphon-eval Data --real OUT_DIR/bench-dev.tsv [--limit N] [--verbose]`.
 
@@ -28,7 +28,8 @@ Each line is typed through a whole session, with corrections and the look-back p
 word by word with what was meant. The report breaks mistakes down by kind, by word length and by whether what
 was typed is itself a word, and counts correctly typed words that were changed.
 
-What it does not cover: the sentences come from a fixed pool (mostly business email and news), people were
+What it does not cover: the mistakes are from 168,000 people, but the sentences come from a pool of only about
+1,400 (mostly business email and news), so the vocabulary is narrow; people were
 copying rather than composing, and mistakes that add or drop a space are left out because the words no longer
 line up.
 
