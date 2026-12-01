@@ -314,6 +314,14 @@ public final class TypingSession {
             atFieldStart = false
         }
 
+        // A second space after a word that hardly ever ends a sentence ("want to  keep") is a slip of the thumb:
+        // it is dropped, where it would otherwise have turned into a full stop and a capital.
+        if ch == " ", committed == nil, spaceRun == 1, doubleSpacePeriod, autocorrectEnabled, word.isEmpty,
+           let prev = prevRaw, engine.rarelyEndsSentence(prev) {
+            spaceRun = 2
+            return Edit(deleteCount: 0, insert: "", repostKey: false)
+        }
+
         word = ""
         wordStart = nil
         doc.append(ch)

@@ -211,6 +211,13 @@ final class TypingTests: XCTestCase {
         }
     }
 
+    func testAccidentalDoubleSpaceIsNotAFullStop() {
+        // After a word that hardly ever ends a sentence, a second space is a slip and is dropped.
+        XCTAssertEqual(full("i want to  keep improving the  model "), "I want to keep improving the model ")
+        // After a word that can end one, two spaces still make a full stop.
+        XCTAssertEqual(full("i am here  come and see "), "I am here. Come and see ")
+    }
+
     func testLeavesGoodTextAlone() {
         let text = "The quick brown fox jumps over the lazy dog. I think we should meet at noon, it's fine. "
         XCTAssertEqual(type(text), text)
