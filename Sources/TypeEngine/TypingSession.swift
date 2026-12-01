@@ -589,6 +589,16 @@ public final class TypingSession {
     }
 
     private func record(original: String, replacement: String, typed: String, start: Int?) {
+        // An earlier correction inside the text this one replaced ("teh the" -> "the") can no longer be changed
+        // back in place: its words are gone.
+        if let start {
+            // Positions here are already those after the change, so only the new text's own range counts.
+            let end = start + replacement.count
+            for i in history.indices {
+                guard let s = history[i].start else { continue }
+                if s < end, start < s + history[i].replacement.count { history[i] = history[i].detached() }
+            }
+        }
         history.append(Correction(id: nextCorrectionID, original: original, replacement: replacement, typed: typed, start: start))
         nextCorrectionID += 1
         if history.count > TypingSession.historyLimit { history.removeFirst(history.count - TypingSession.historyLimit) }

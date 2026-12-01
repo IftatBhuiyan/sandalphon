@@ -157,6 +157,26 @@ final class TypingTests: XCTestCase {
         XCTAssertNil(s.revert())
     }
 
+    func testUndoIsNotOfferedInPlaceForWordsThatAreGone() {
+        // "teh" becomes "the", then "the the" becomes "the": the first correction's word no longer exists.
+        let s = session()
+        s.capitalizeSentences = false
+        var text = s.simulate(typing: "teh the dog ")
+        XCTAssertEqual(text, "the dog ")
+        for entry in s.history where entry.original == "teh" {
+            XCTAssertFalse(s.canRevertInPlace(entry.id))
+            XCTAssertNil(s.revert(entry.id))
+        }
+        // A correction after a look-back fix keeps its own undo ("they're" -> "there" must not cost "rihgt" its).
+        let t = session()
+        t.capitalizeSentences = false
+        _ = t.simulate(typing: "put it over their rihgt now and then ")
+        if let entry = t.history.first(where: { $0.original == "rihgt" }) { XCTAssertTrue(t.canRevertInPlace(entry.id)) }
+        // The later one still goes back cleanly.
+        if let fix = s.revert() { apply(fix, to: &text) }
+        XCTAssertEqual(text, "the the dog ")
+    }
+
     func testUndoHistoryLimitsAndCaretMoves() {
         let s = session()
         s.capitalizeSentences = false

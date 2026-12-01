@@ -17,6 +17,8 @@ struct FocusInfo {
     /// The app that owns the field, when it is not the frontmost app (a panel such as a password manager's
     /// quick-access window can take keys without becoming frontmost).
     var ownerBundleID: String?
+    /// The field itself, to tell when focus has moved to another one without a click or a key.
+    var element: AXUIElement?
 
     var isSecure: Bool { subrole == "AXSecureTextField" || role == "AXSecureTextField" }
     /// Browser address bars and search boxes: queries and URLs, not prose.
@@ -126,6 +128,7 @@ final class FocusReader {
         guard let focused = found, CFGetTypeID(focused) == AXUIElementGetTypeID() else { return nil }
         let el = focused as! AXUIElement
         var info = FocusInfo()
+        info.element = el
         var owner: pid_t = 0
         if AXUIElementGetPid(el, &owner) == .success, owner != frontPID {
             info.ownerBundleID = NSRunningApplication(processIdentifier: owner)?.bundleIdentifier
