@@ -44,8 +44,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        state.controller.saveIfIdle(force: true)
-        Thread.sleep(forTimeInterval: 0.15)
+        // Wait for the learned words to reach the disk, but never hold up quitting for long.
+        let saved = DispatchSemaphore(value: 0)
+        state.controller.saveIfIdle(force: true) { saved.signal() }
+        _ = saved.wait(timeout: .now() + 1.5)
     }
 
     /// Opening the app again (Finder, Spotlight, Dock) brings up its window.
