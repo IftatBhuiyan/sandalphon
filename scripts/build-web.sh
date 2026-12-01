@@ -16,6 +16,10 @@ while :; do
   dir="$(dirname "$dir")"
 done
 [[ "$OUT" -ef "$HOME" ]] && { echo "refusing to replace your home folder" >&2; exit 2; }
+# Only an empty folder or a previous build of this demo (it has a manifest naming an engine) is replaced.
+if [[ -n "$(ls -A "$OUT")" ]] && ! grep -q '"engine"' "$OUT/manifest.json" 2>/dev/null; then
+  echo "refusing to replace $OUT: it is not empty and not an earlier build of the demo" >&2; exit 2
+fi
 SWIFT_VERSION=6.4.3
 TOOLCHAIN="$HOME/Library/Developer/Toolchains/swift-$SWIFT_VERSION-RELEASE.xctoolchain/usr/bin"
 SDK="swift-$SWIFT_VERSION-RELEASE_wasm"

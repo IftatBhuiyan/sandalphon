@@ -13,6 +13,7 @@ const read = () => dec.decode(new Uint8Array(x.memory.buffer, x.sp_out_ptr(), x.
 const t0 = performance.now();
 const words = x.sp_load();
 console.error(`loaded ${words} words in ${Math.round(performance.now() - t0)} ms`);
+process.stdin.setEncoding("utf8"); // decode across chunk boundaries, so a split character is not mangled
 const input = (await new Promise((r) => { let d = ""; process.stdin.on("data", (c) => (d += c)); process.stdin.on("end", () => r(d)); }));
 let keys = 0, ms = 0;
 for (const line of input.split("\n").filter(Boolean)) {

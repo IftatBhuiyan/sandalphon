@@ -13,6 +13,10 @@ KEY="${SANDALPHON_UPDATE_KEY:-$HOME/.config/sandalphon/sparkle_ed25519_private.k
 DMG="build/Sandalphon-$VERSION.dmg"
 
 [[ -f "$KEY" ]] || { echo "update signing key not found at $KEY" >&2; exit 1; }
+# The tag is pushed to origin and the release is created in $REPO: they must be the same repository.
+ORIGIN="$(git remote get-url origin | sed -E 's#^(git@github\.com:|https://github\.com/)##; s#\.git$##')"
+[[ "$(echo "$ORIGIN" | tr 'A-Z' 'a-z')" == "$(echo "$REPO" | tr 'A-Z' 'a-z')" ]] \
+  || { echo "origin is $ORIGIN but the release would go to $REPO" >&2; exit 1; }
 [[ -z "$(git status --porcelain)" ]] || { echo "commit or stash your changes first" >&2; exit 1; }
 grep -q "^## \[$VERSION\]" CHANGELOG.md || { echo "CHANGELOG.md has no section for $VERSION" >&2; exit 1; }
 # A tag left by a run that failed before publishing is fine, as long as it is this commit and unpublished.
@@ -58,7 +62,7 @@ git rev-parse -q --verify "refs/tags/$TAG" >/dev/null || git tag -a "$TAG" -m "S
 git push origin "$TAG"
 # A copy under a fixed name, so the website can link to releases/latest/download/Sandalphon.dmg.
 cp "$DMG" build/Sandalphon.dmg
-gh release create "$TAG" "$DMG" build/Sandalphon.dmg build/appcast.xml --repo "$REPO" --title "Sandalphon $VERSION" --notes "$NOTES"
+gh release create "$TAG" "$DMG" build/Sandalphon.dmg build/appcast.xml --repo "$REPO" --verify-tag --title "Sandalphon $VERSION" --notes "$NOTES"
 echo "published https://github.com/$REPO/releases/tag/$TAG"
 # Homebrew. The release is already public, so a failure here must not look like a failed release.
 scripts/update-tap.sh "$VERSION" || echo "WARNING: the Homebrew tap was not updated; run scripts/update-tap.sh $VERSION" >&2
