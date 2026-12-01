@@ -161,6 +161,7 @@ public final class TypingSession {
         autoSpacePending = false
         lastCorrection = nil
         rawToken = ""
+        rawTokenBroken = false
         prevRaw = nil
         spaceRun = 0
         atFieldStart = false
@@ -187,6 +188,7 @@ public final class TypingSession {
             before = tail[..<i]
         }
         rawToken = token.count <= 64 ? String(token) : ""
+        rawTokenBroken = false
         while let f = token.first, TypingSession.openers.contains(f) { token = token.dropFirst() }
         if token.isEmpty {
             dirty = false
@@ -375,8 +377,7 @@ public final class TypingSession {
         guard !shortcuts.isEmpty, !rawToken.isEmpty, var text = shortcuts[rawToken] else { return nil }
         if !multiline {
             // Every kind of line break, so nothing in a shortcut can submit a one-line field.
-            text = text.replacingOccurrences(of: "\r\n", with: " ").replacingOccurrences(of: "\r", with: " ")
-                .replacingOccurrences(of: "\n", with: " ")
+            text = String(text.map { $0.isNewline ? " " : $0 })
         }
         let key = rawToken
         rawToken = ""
