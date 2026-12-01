@@ -470,7 +470,7 @@ if let i = args.firstIndex(of: "--blind"), i + 1 < args.count {
             }
         }
     }
-    for line in text.split(separator: "\n").prefix(args.contains("--all") ? .max : 12000) {
+    for line in text.split(whereSeparator: \.isNewline).prefix(args.contains("--all") ? .max : 12000) {
         let words = line.lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
             .split(whereSeparator: { !($0.isLetter || $0 == "'") }).map(String.init)
         guard words.count >= 4, words.count <= 30, words.allSatisfy({ lexicon.contains($0) }) else { continue }
@@ -500,16 +500,13 @@ if let i = args.firstIndex(of: "--blind"), i + 1 < args.count {
         var keys = ""
         for k in words.indices { keys += typed[k] + (k + 1 < words.count ? gap[k] : " ") }
         // Split on spaces only, so an added full stop or a joined word shows up as a difference.
-        let out = session.simulate(typing: keys).lowercased().split(separator: " ").map(String.init)
+        let produced = session.simulate(typing: keys).lowercased().split(separator: " ").map(String.init)
+        if produced.count != words.count { uneven += 1 }
+        // A split, joined or lost word shifts everything after it, so the words are lined up before scoring.
+        let out = aligned(words, produced)
         func form(_ k: Int) -> String {
             if gap[k] != " " { return "spacing slip" }
             return engine.isKnown(typed[k]) ? "slip is itself a word" : "slip is not a word"
-        }
-        guard out.count == words.count else {
-            // A word was split, joined or lost: the line cannot be lined up, so every slip in it counts as wrong.
-            uneven += 1
-            for (k, kind) in slips { count(kind, words[k], form(k), 0); count(kind, words[k], form(k), 2) }
-            continue
         }
         var clean = true
         for k in words.indices {
@@ -519,15 +516,17 @@ if let i = args.firstIndex(of: "--blind"), i + 1 < args.count {
                 let right = out[k] == words[k] && (!spacing || out[k + 1] == words[k + 1])
                 if right { count(kind, words[k], form(k), 1) } else {
                     clean = false
-                    if spacing || out[k] != typed[k] {
+                    // Left exactly as typed (a joined pair still joined counts as left, not wrong).
+                    let untouched = spacing ? gap[k] == "" && produced.contains(typed[k] + typed[k + 1]) : out[k] == typed[k]
+                    if !untouched {
                         count(kind, words[k], form(k), 2)
-                        if wrongs.count < 40 { wrongs.append("\(typed[k])\(spacing ? "|" + typed[k + 1] : "")->\(out[k]) (\(words[k]))") }
+                        if wrongs.count < 40 { wrongs.append("\(typed[k])\(spacing ? "|" + typed[k + 1] : "")->\(out[k] ?? "(gone)") (\(words[k]))") }
                     } else if lefts.count < 60 { lefts.append("\(typed[k]) (\(words[k]))") }
                 }
             } else if partner.contains(k) { continue } else if out[k] == words[k] { intact += 1 } else {
                 damaged += 1
                 clean = false
-                if harms.count < 40 { harms.append("\(words[k])->\(out[k])") }
+                if harms.count < 40 { harms.append("\(words[k])->\(out[k] ?? "(gone)")") }
             }
         }
         if clean { perfect += 1 }
@@ -548,7 +547,7 @@ if let i = args.firstIndex(of: "--blind"), i + 1 < args.count {
     print(String(format: "blind typing: %d slips  fixed %.1f%%  wrong %.1f%%  left %.1f%%;  correct words: %d, damaged %d (%.3f%%)", all[0],
                  100 * Double(all[1]) / Double(all[0]), 100 * Double(all[2]) / Double(all[0]), 100 * Double(all[0] - all[1] - all[2]) / Double(all[0]),
                  intact + damaged, damaged, 100 * Double(damaged) / Double(max(intact + damaged, 1))))
-    print(String(format: "  sentences with a slip: %d, came out exactly right: %.1f%%; word count changed (slips counted as wrong): %d",
+    print(String(format: "  sentences with a slip: %d, came out exactly right: %.1f%%; word count changed (lined up before scoring): %d",
                  lines, 100 * Double(perfect) / Double(max(lines, 1)), uneven))
     if args.contains("--verbose") {
         print("  wrong:", wrongs.joined(separator: ", "))
