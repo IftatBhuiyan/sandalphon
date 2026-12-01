@@ -810,6 +810,17 @@ public final class Engine {
         return pattern.apply(to: lexicon.displayForm(best.word))
     }
 
+    /// Whether some known word is `stem` followed by an apostrophe ("don" -> "don't", "i" -> "I'm").
+    public func startsContraction(_ stem: String) -> Bool { contractionStems.contains(normalize(stem)) }
+
+    private lazy var contractionStems: Set<String> = {
+        var stems = Set<String>()
+        for w in lexicon.words {
+            if let i = w.firstIndex(of: "'"), i != w.startIndex { stems.insert(String(w[..<i])) }
+        }
+        return stems
+    }()
+
     /// Whether `word` hardly ever ends a sentence ("to", "the", "my", "and"), so that a second space after it
     /// is a slip of the thumb and not the double-space full stop.
     public func rarelyEndsSentence(_ word: String) -> Bool {
