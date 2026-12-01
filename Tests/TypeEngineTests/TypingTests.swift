@@ -295,6 +295,7 @@ final class TypingTests: XCTestCase {
         _ = l.simulate(typing: "we couldn;t go ")
         XCTAssertEqual(l.engine.user.count("couldn"), 0)
         XCTAssertEqual(l.engine.user.count("couldn't"), 1)
+        XCTAssertEqual(type("they said l;chaim again "), "they said l'chaim again ")
         // A shortcut that happens to be a stem still expands at the semicolon.
         let t = session()
         t.capitalizeSentences = false

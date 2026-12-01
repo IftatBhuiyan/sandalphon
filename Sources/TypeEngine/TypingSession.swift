@@ -234,7 +234,7 @@ public final class TypingSession {
         doubleSpaceCandidate = nil
         lastWasPeriod = false
         if kind(of: ch) == .word {
-            if semicolonStem != nil, ch.isLetter, semicolonTail.count < 4 { semicolonTail.append(ch) } else { semicolonStem = nil }
+            if semicolonStem != nil, ch.isLetter, semicolonTail.count < 6 { semicolonTail.append(ch) } else { semicolonStem = nil }
             if word.isEmpty {
                 if spaceRun != 1 { prevRaw = nil }
                 spaceRun = 0
@@ -259,6 +259,7 @@ public final class TypingSession {
     /// Space, newline or closing punctuation. A non-nil result must be applied instead of the key itself.
     public func delimiter(_ ch: Character) -> Edit? {
         let stemBeforeSemicolon = semicolonStem, lettersAfter = semicolonTail
+        semicolonStem = nil   // set again below if this delimiter is itself a semicolon
         semicolonTail = ""
         // A second space after a word that hardly ever ends a sentence ("want to  keep") is a slip of the thumb.
         // It is dropped before anything else is touched, so the session stays exactly as it was after the
@@ -710,6 +711,8 @@ public final class TypingSession {
     public func revert(_ id: Int? = nil) -> RetroFix? {
         semicolonStem = nil
         semicolonTail = ""
+        prevRaw = nil         // the word before the caret may be the one being changed back
+        spaceRun = 0
         let found: Int?
         if let id { found = history.firstIndex { $0.id == id } } else { found = latestRevertible.flatMap { id in history.firstIndex { $0.id == id } } }
         guard let index = found else { return nil }
