@@ -291,6 +291,64 @@ func slip(_ w: String, _ rng: inout RNG) -> String {
     return String(c)
 }
 var rng = RNG()
+if let i = args.firstIndex(of: "--blind"), i + 1 < args.count {
+    // Typing without looking: real sentences with a random slip in some words, typed through a whole session
+    // (corrections and look-back), then compared word by word with what was meant.
+    let text = (try? String(contentsOfFile: args[i + 1], encoding: .utf8)) ?? ""
+    let rate = args.firstIndex(of: "--rate").flatMap { Double(args[$0 + 1]) } ?? 0.15
+    let lexicon = engine.lexicon
+    // [slipped, fixed, wrong] and correct words damaged, by length of the intended word.
+    var stats: [String: [Int]] = [:]
+    var intact = 0, damaged = 0
+    var wrongs: [String] = [], lefts: [String] = [], harms: [String] = []
+    func bucket(_ w: String) -> String { w.count <= 3 ? "1-3" : w.count <= 5 ? "4-5" : w.count <= 7 ? "6-7" : "8+" }
+    for line in text.split(separator: "\n").prefix(args.contains("--all") ? .max : 12000) {
+        let words = line.lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
+            .split(whereSeparator: { !($0.isLetter || $0 == "'") }).map(String.init)
+        guard words.count >= 4, words.count <= 30, words.allSatisfy({ lexicon.contains($0) }) else { continue }
+        var typed = words
+        var slipped = Set<Int>()
+        for k in words.indices where words[k].count >= 2 && !words[k].contains("'") && Double.random(in: 0..<1, using: &rng) < rate {
+            let t = slip(words[k], &rng)
+            if t != words[k] { typed[k] = t; slipped.insert(k) }
+        }
+        let session = TypingSession(engine: try Engine(lexicon: lexicon, dataDirectory: dataDir))
+        session.capitalizeSentences = false
+        session.learningEnabled = false
+        session.suggestionsEnabled = false
+        let out = session.simulate(typing: typed.joined(separator: " ") + " ").lowercased()
+            .split(whereSeparator: { !($0.isLetter || $0 == "'") }).map(String.init)
+        guard out.count == words.count else { continue } // a split or join changed the word count: skip the line
+        for k in words.indices {
+            if slipped.contains(k) {
+                let b = bucket(words[k])
+                stats[b, default: [0, 0, 0]][0] += 1
+                if out[k] == words[k] { stats[b]![1] += 1 }
+                else if out[k] != typed[k] { stats[b]![2] += 1; if wrongs.count < 40 { wrongs.append("\(typed[k])->\(out[k]) (\(words[k]))") } }
+                else if lefts.count < 60 { lefts.append("\(typed[k]) (\(words[k]))") }
+            } else if out[k] == words[k] || out[k] == words[k].replacingOccurrences(of: "'", with: "") { intact += 1 } else {
+                damaged += 1
+                if harms.count < 40 { harms.append("\(words[k])->\(out[k])") }
+            }
+        }
+    }
+    var all = [0, 0, 0]
+    for key in stats.keys.sorted() {
+        let b = stats[key]!
+        for j in 0..<3 { all[j] += b[j] }
+        print(String(format: "  %@ letters: %6d slips  fixed %.1f%%  wrong %.1f%%  left %.1f%%", key, b[0], 100 * Double(b[1]) / Double(b[0]),
+                     100 * Double(b[2]) / Double(b[0]), 100 * Double(b[0] - b[1] - b[2]) / Double(b[0])))
+    }
+    print(String(format: "blind typing: %d slips  fixed %.1f%%  wrong %.1f%%  left %.1f%%;  correct words: %d, damaged %d (%.3f%%)", all[0],
+                 100 * Double(all[1]) / Double(all[0]), 100 * Double(all[2]) / Double(all[0]), 100 * Double(all[0] - all[1] - all[2]) / Double(all[0]),
+                 intact + damaged, damaged, 100 * Double(damaged) / Double(max(intact + damaged, 1))))
+    if args.contains("--verbose") {
+        print("  wrong:", wrongs.joined(separator: ", "))
+        print("  left:", lefts.joined(separator: ", "))
+        print("  damaged:", harms.joined(separator: ", "))
+    }
+    exit(0)
+}
 if args.contains("--multi") {
     // Long words typed with several slips at once, as happens when typing fast without looking.
     let long = engine.lexicon.words.prefix(20000).filter { $0.count >= 8 && !$0.contains("'") }

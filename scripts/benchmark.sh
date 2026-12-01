@@ -28,6 +28,8 @@ echo "== Valid words it does not know (lower is better) =="
 echo "first names, lowercase: $($EVAL Data --unknown "$CACHE/names_lower.txt" "$@" | tail -n +2)"
 echo "rare dictionary words:  $($EVAL Data --unknown "$CACHE/rare.txt" "$@" | tail -n +2)"
 if [[ -n "${SANDALPHON_HELDOUT:-}" ]]; then
+  echo "== Typing without looking: random slips in held-out sentences, through a whole session =="
+  $EVAL Data --blind "$SANDALPHON_HELDOUT" | tail -5
   echo "== Going back to fix earlier words (held-out sentences) =="
   $EVAL Data --retro "$SANDALPHON_HELDOUT" | grep -E "^correct|^planted"
   echo "== Confusable real words (their/there, your/you're...) in held-out sentences =="
