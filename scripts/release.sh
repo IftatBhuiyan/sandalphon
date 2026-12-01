@@ -14,9 +14,11 @@ DMG="build/Sandalphon-$VERSION.dmg"
 
 [[ -f "$KEY" ]] || { echo "update signing key not found at $KEY" >&2; exit 1; }
 # The tag is pushed to origin and the release is created in $REPO: they must be the same repository.
-ORIGIN="$(git remote get-url origin | sed -E 's#^(git@github\.com:|https://github\.com/)##; s#\.git$##')"
-[[ "$(echo "$ORIGIN" | tr 'A-Z' 'a-z')" == "$(echo "$REPO" | tr 'A-Z' 'a-z')" ]] \
-  || { echo "origin is $ORIGIN but the release would go to $REPO" >&2; exit 1; }
+# Every URL origin pushes to is checked, since a separate push URL can point somewhere else.
+while read -r url; do
+  name="$(echo "$url" | sed -E 's#^(git@github\.com:|https://github\.com/)##; s#\.git$##' | tr 'A-Z' 'a-z')"
+  [[ "$name" == "$(echo "$REPO" | tr 'A-Z' 'a-z')" ]] || { echo "origin pushes to $url but the release would go to $REPO" >&2; exit 1; }
+done < <(git remote get-url --push --all origin)
 [[ -z "$(git status --porcelain)" ]] || { echo "commit or stash your changes first" >&2; exit 1; }
 grep -q "^## \[$VERSION\]" CHANGELOG.md || { echo "CHANGELOG.md has no section for $VERSION" >&2; exit 1; }
 # A tag left by a run that failed before publishing is fine, as long as it is this commit and unpublished.
