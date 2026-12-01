@@ -154,9 +154,17 @@ final class AppState: ObservableObject {
         pushSettings()
     }
 
+    /// Saves the shortcuts and starts using them. If they cannot be saved nothing changes, so what is in use
+    /// always matches what will be there after a restart.
     func updateShortcuts(_ list: [Shortcut]) {
+        guard ShortcutStore.save(list) else {
+            let alert = NSAlert()
+            alert.messageText = "Your shortcuts could not be saved"
+            alert.informativeText = "Nothing was changed. Check that there is free space and that the Sandalphon folder in Application Support can be written to."
+            alert.runModal()
+            return
+        }
         shortcuts = list
-        ShortcutStore.save(list)
         controller.update(shortcuts: ShortcutStore.dictionary(list))
     }
 

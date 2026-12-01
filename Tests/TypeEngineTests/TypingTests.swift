@@ -111,9 +111,15 @@ final class TypingTests: XCTestCase {
         XCTAssertEqual(s.simulate(typing: "omw \u{8}"), "omw ")
         XCTAssertEqual(s.simulate(typing: "omw \u{8}now "), "omw now ")
         XCTAssertFalse(s.engine.user.keep.contains("omw"))
-        // In a single-line field a newline in the text becomes a space.
+        // In a single-line field a newline in the text becomes a space, whichever kind it is.
         s.multiline = false
         XCTAssertEqual(s.simulate(typing: ";addr "), "1 Infinite Loop Cupertino ")
+        s.shortcuts = [";x": "First\r\nSecond\rThird"]
+        XCTAssertEqual(s.simulate(typing: ";x "), "First Second Third ")
+        // A key that only matches because a correction changed the text before it must not fire.
+        s.multiline = true
+        s.shortcuts = ["dont,x": "replacement"]
+        XCTAssertEqual(s.simulate(typing: "dont,x "), "don't,x ")
     }
 
     /// Applies a change to an earlier part of `buffer`, as the app does with arrow keys.
