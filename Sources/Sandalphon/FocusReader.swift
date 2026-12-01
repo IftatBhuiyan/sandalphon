@@ -83,7 +83,7 @@ final class FocusReader {
     /// Where on screen `word` stands, when it ends about `back` characters before the caret. A few more keys
     /// may have been typed since `back` was counted, so nearby positions are tried and the text is checked.
     /// Nil if the app does not report positions (most web content) or the word is not found there.
-    func bounds(of word: String, endingBack back: Int) -> CGRect? {
+    func bounds(of word: String, endingBack back: Int) -> (rect: CGRect, font: NSFont?)? {
         var found = attribute(system, kAXFocusedUIElementAttribute as String)
         if found == nil, frontPID != 0 {
             found = attribute(AXUIElementCreateApplication(frontPID), kAXFocusedUIElementAttribute as String)
@@ -99,7 +99,15 @@ final class FocusReader {
             guard start >= 0, let r = rangeValue(start, length),
                   parameterized(el, kAXStringForRangeParameterizedAttribute as String, r) as? String == word else { continue }
             guard let b = rect(parameterized(el, kAXBoundsForRangeParameterizedAttribute as String, r)), b.height > 1 else { return nil }
-            return flipped(b)
+            // Native text views report the font; web content usually does not.
+            var font: NSFont?
+            if let styled = parameterized(el, kAXAttributedStringForRangeParameterizedAttribute as String, r) as? NSAttributedString,
+               styled.length > 0,
+               let info = styled.attribute(NSAttributedString.Key("AXFont"), at: 0, effectiveRange: nil) as? [String: Any],
+               let name = info["AXFontName"] as? String, let size = (info["AXFontSize"] as? NSNumber)?.doubleValue, size > 4 {
+                font = NSFont(name: name, size: size)
+            }
+            return (flipped(b), font)
         }
         return nil
     }

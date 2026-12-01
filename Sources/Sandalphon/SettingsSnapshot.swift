@@ -18,9 +18,9 @@ enum SettingsSnapshot {
         window.orderFrontRegardless()
         let prefix = ("we got it " as NSString).size(withAttributes: [.font: label.font!]).width
         let word = ("from" as NSString).size(withAttributes: [.font: label.font!])
-        let rect = CGRect(x: window.frame.minX + 18 + prefix, y: window.frame.minY + 19, width: word.width, height: word.height)
+        let rect = CGRect(x: window.frame.minX + 18 + prefix, y: window.frame.minY + 18 + (24 - word.height), width: word.width, height: word.height)
         let overlay = ShimmerOverlay()
-        overlay.flash(over: rect)
+        overlay.flash("from", over: rect, font: CommandLine.arguments.contains("--guess-font") ? nil : label.font)
         let area = CGRect(x: window.frame.minX, y: NSScreen.screens[0].frame.height - window.frame.maxY, width: 420, height: 60)
         for (n, wait) in [0.12, 0.12, 0.12].enumerated() {
             RunLoop.main.run(until: Date().addingTimeInterval(wait))

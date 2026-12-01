@@ -318,7 +318,7 @@ private struct TypingPane: View {
                           isOn: binding(\.retro))
                     .disabled(!state.settings.autocorrect)
                 SwitchRow(title: "Shimmer the word that was fixed",
-                          detail: "A brief glow over an earlier word as it changes, so you can see what happened.",
+                          detail: "Light sweeps through an earlier word as it changes, so you can see what happened.",
                           isOn: binding(\.shimmer))
                     .disabled(!state.settings.autocorrect || !state.settings.retro)
             } header: {

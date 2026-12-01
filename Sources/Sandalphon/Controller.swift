@@ -20,7 +20,7 @@ struct Settings {
     var grammar = true
     var doubleSpacePeriod = true
     var retro = true
-    /// A brief glow over a word changed behind the caret.
+    /// Light sweeps through the letters of a word changed behind the caret.
     var shimmer = true
     var excluded: Set<String> = Settings.defaultExcluded
 
@@ -442,12 +442,12 @@ final class Controller {
     /// Steps back to an earlier word, replaces it, and returns to where the caret was.
     private lazy var shimmerOverlay = ShimmerOverlay() // made and used on the main thread only
 
-    /// Glows briefly over the word a look-back fix has just changed, where the app reports its position.
+    /// Shimmers the letters of the word a look-back fix has just changed, where the app reports its position.
     private func shimmer(over fix: TypingSession.RetroFix) {
         guard settings.shimmer, !fix.insert.isEmpty else { return }
         axQueue.asyncAfter(deadline: .now() + 0.06) {
-            guard let rect = self.reader.bounds(of: fix.insert, endingBack: fix.back) else { return }
-            DispatchQueue.main.async { self.shimmerOverlay.flash(over: rect) }
+            guard let found = self.reader.bounds(of: fix.insert, endingBack: fix.back) else { return }
+            DispatchQueue.main.async { self.shimmerOverlay.flash(fix.insert, over: found.rect, font: found.font) }
         }
     }
 
