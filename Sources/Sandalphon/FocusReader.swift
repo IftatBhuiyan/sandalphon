@@ -97,7 +97,9 @@ final class FocusReader {
         let expected = word + tail, expectedLength = (expected as NSString).length
         for extra in 0...3 {
             // The word must be followed by exactly what was typed after it, or it is some other "to".
-            let start = range.location - back - extra - length
+            // Accessibility counts in UTF-16 units, so the tail is measured that way too.
+            let behind = tail.count == back ? (tail as NSString).length : back
+            let start = range.location - behind - extra - length
             guard start >= 0, let whole = rangeValue(start, expectedLength), let r = rangeValue(start, length),
                   parameterized(el, kAXStringForRangeParameterizedAttribute as String, whole) as? String == expected else { continue }
             guard let b = rect(parameterized(el, kAXBoundsForRangeParameterizedAttribute as String, r)), b.height > 1 else { return nil }

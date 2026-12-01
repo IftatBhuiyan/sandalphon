@@ -599,10 +599,8 @@ final class Controller {
     /// The caret may have moved: drop what we know and look at the field again shortly.
     private func caretMoved() {
         generation &+= 1
-        if settings.shimmer {
-            shimmerEpoch &+= 1
-            DispatchQueue.main.async { self.shimmerOverlay.cancel() }
-        }
+        shimmerEpoch &+= 1
+        DispatchQueue.main.async { self.shimmerOverlay.cancel() }
         requested = false
         selectionItems = nil
         blind = false
