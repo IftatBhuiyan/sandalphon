@@ -520,6 +520,8 @@ final class Controller {
 
     /// Replaces text before the caret by posting synthetic keys, then optionally re-sends the triggering key.
     private func inject(_ edit: Edit, then original: CGEvent?) {
+        // Whatever is injected changes the field, so it no longer ends with the keys as typed.
+        if edit.deleteCount > 0 || !edit.insert.isEmpty { blindTyped = "" }
         func post(_ e: CGEvent?) {
             guard let e else { return }
             e.setIntegerValueField(.eventSourceUserData, value: Controller.marker)
