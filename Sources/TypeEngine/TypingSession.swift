@@ -467,6 +467,7 @@ public final class TypingSession {
         let text = suggestions[index].text
         let edit = Edit(deleteCount: word.count, insert: text + " ", repostKey: false)
         rawToken = ""
+        extraSpaceDropped = false
         commit(text)
         docRemove(word.count)
         doc += text + " "
