@@ -11,7 +11,8 @@
 </p>
 
 Sandalphon replaces the built-in macOS autocorrect in every app: Notes, Mail, browsers, chat apps. You type;
-it fixes slips as you go and otherwise stays out of sight. Nothing appears on screen unless you ask for it.
+it fixes slips as you go and otherwise stays out of sight. Nothing appears on screen unless you ask for it, apart
+from a brief shimmer over a word it goes back and fixes.
 
 ```
 you type   i got it form the store yestreday. its a amazing place , you should of come
@@ -96,7 +97,7 @@ More detail is in [SECURITY.md](SECURITY.md).
 
 Honest numbers from version 1.3.0, reproducible with `scripts/benchmark.sh`. The rows marked † use sentences
 from a held-out text that is not shipped; point `SANDALPHON_HELDOUT` at any plain-text file of your own (one
-sentence per line) to get them.
+sentence per line) to run the same tests, though the numbers will differ on other text.
 
 | Test | Result |
 |---|---|

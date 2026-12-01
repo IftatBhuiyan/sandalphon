@@ -4,12 +4,18 @@ All notable changes to Sandalphon are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+- The Privacy page in Settings says exactly what the learned-words file holds (including undone corrections
+  and the names from your Mac account) and that updates are downloaded as well as checked.
+
 ## [1.3.0] - 2026-11-30
 
 ### Added
 - A shimmer through the letters of a word when Sandalphon goes back and fixes it, so the change is easy to
   follow. It can be switched off under Typing, and Reduce Motion gives a plain fade.
-- 33 everyday abbreviations are known and left alone (*ofc*, *ngl*, *lmk*, *tmp*, *roi*, *sudo*…).
+- 33 everyday abbreviations are now in its dictionary (*ofc*, *ngl*, *lmk*, *tmp*, *roi*, *sudo*…).
 - Benchmarks for typing without looking (`sandalphon-eval --blind`) and for long words with several slips
   (`--multi`).
 
