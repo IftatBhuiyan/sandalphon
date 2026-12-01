@@ -277,6 +277,17 @@ final class TypingTests: XCTestCase {
         XCTAssertEqual(type("do it; then rest "), "do it; then rest ")
         XCTAssertEqual(type("stop it;then go "), "stop it;then go ")
         XCTAssertEqual(type("so did i; then we left "), "so did I; then we left ")
+        XCTAssertEqual(full("do it;  then rest "), "Do it;  then rest ") // as before this change
+        // Undone once, it is left alone from then on.
+        let s = session()
+        s.capitalizeSentences = false
+        XCTAssertEqual(s.simulate(typing: "i;m \u{8}"), "I;m ")
+        XCTAssertEqual(s.simulate(typing: "i;m here "), "I;m here ")
+        // A shortcut that happens to be a stem still expands at the semicolon.
+        let t = session()
+        t.capitalizeSentences = false
+        t.shortcuts = ["don": "expanded"]
+        XCTAssertEqual(t.simulate(typing: "don; later "), "expanded; later ")
     }
 
     func testLeavesGoodTextAlone() {

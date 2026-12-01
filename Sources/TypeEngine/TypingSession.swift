@@ -77,6 +77,9 @@ public final class TypingSession {
     private var lastCorrection: (original: String, replacement: String, delimiter: String, shortcut: Bool)?
     /// Everything typed since the last whitespace, punctuation included, for matching shortcut keys.
     private var rawToken = ""
+    /// The word that was finished by a semicolon, while the next word is being typed right after it.
+    private var semicolonStem: String?
+    private var semicolonTail = ""
     /// Set when a correction changed the text inside the current token; cleared at the next whitespace.
     private var rawTokenBroken = false
 
@@ -145,10 +148,6 @@ public final class TypingSession {
     public func kind(of ch: Character) -> KeyKind {
         if ch.isLetter { return .word }
         if ch == "'" || ch == "\u{2019}" { return word.isEmpty ? .other : .word }
-        // The semicolon sits next to the apostrophe and is often hit in its place ("don;t", "i;m"). After a
-        // word that can take an apostrophe it is held as part of the word until the word is finished.
-        if ch == ";", autocorrectEnabled, !word.isEmpty, !word.contains(";"), !word.contains("'"),
-           engine.startsContraction(word) { return .word }
         if ch == " " || ch.isNewline || ch == "\t" { return .delimiter }
         if TypingSession.closers.contains(ch) { return word.isEmpty && ch == "\"" ? .other : .delimiter }
         return .other
@@ -168,6 +167,8 @@ public final class TypingSession {
         autoSpacePending = false
         lastCorrection = nil
         rawToken = ""
+        semicolonStem = nil
+        semicolonTail = ""
         rawTokenBroken = false
         prevRaw = nil
         spaceRun = 0
@@ -232,6 +233,7 @@ public final class TypingSession {
         doubleSpaceCandidate = nil
         lastWasPeriod = false
         if kind(of: ch) == .word {
+            if semicolonStem != nil, ch.isLetter, semicolonTail.count < 4 { semicolonTail.append(ch) } else { semicolonStem = nil }
             if word.isEmpty {
                 if spaceRun != 1 { prevRaw = nil }
                 spaceRun = 0
@@ -239,6 +241,8 @@ public final class TypingSession {
             }
             if !dirty { word.append(ch) } else if context == [Lexicon.startToken] { context = [] }
         } else {
+            semicolonStem = nil
+            semicolonTail = ""
             if context == [Lexicon.startToken], !(word.isEmpty && !dirty && TypingSession.openers.contains(ch)) { context = [] }
             prevRaw = nil
             spaceRun = 0
@@ -253,6 +257,8 @@ public final class TypingSession {
 
     /// Space, newline or closing punctuation. A non-nil result must be applied instead of the key itself.
     public func delimiter(_ ch: Character) -> Edit? {
+        let stemBeforeSemicolon = semicolonStem, lettersAfter = semicolonTail
+        semicolonTail = ""
         // A second space after a word that hardly ever ends a sentence ("want to  keep") is a slip of the thumb.
         // It is dropped before anything else is touched, so the session stays exactly as it was after the
         // first space (Backspace still undoes a correction, "to  to" is still seen as a repeat). Once only:
@@ -294,21 +300,31 @@ public final class TypingSession {
         lastCorrection = nil
 
         var committed: String?
-        if !word.isEmpty && !dirty {
+        // The semicolon sits next to the apostrophe and is often hit in its place: "don;t", "i;m". When the word
+        // before a semicolon and the letters typed straight after it, joined by an apostrophe, make a known
+        // word, that is what was meant. (Not if the user has undone it before.)
+        if word.isEmpty, dirty, autocorrectEnabled, let stem = stemBeforeSemicolon, !lettersAfter.isEmpty,
+           !engine.user.keep.contains(normalize(stem + ";" + lettersAfter)),
+           engine.lexicon.contains(normalize(stem + "'" + lettersAfter)) {
+            let typed = stem + ";" + lettersAfter
+            if !context.isEmpty { context.removeLast() } // the stem, counted as a word at the semicolon
+            let mended = engine.autocorrection(for: stem + "'" + lettersAfter, context: context) ?? stem + "'" + lettersAfter
+            docRemove(typed.count)
+            record(original: typed, replacement: mended, typed: typed, start: doc.count)
+            doc += mended
+            edit = Edit(deleteCount: typed.count, insert: mended, repostKey: true)
+            if !ch.isNewline { lastCorrection = (typed, mended, String(ch), false) }
+            commit(mended)
+            committed = mended
+            dirty = false
+        } else if !word.isEmpty && !dirty {
             var final = word
             if autocorrectEnabled {
                 // Spelling: normally already worked out while the word was being typed.
-                if word.contains(";") {
-                    // "don;t" is "don't" if that is a word; anything else ("i;" before a space) stays as typed.
-                    let mended = word.replacingOccurrences(of: ";", with: "'")
-                    if !word.hasSuffix(";"), engine.lexicon.contains(normalize(mended)) {
-                        final = engine.autocorrection(for: mended, context: context) ?? mended
-                    } else if word.hasSuffix(";") {
-                        // A real semicolon after all: the word before it is treated as any other word.
-                        let stem = String(word.dropLast())
-                        final = (engine.autocorrection(for: stem, context: context) ?? stem) + ";"
-                    }
-                } else if let fix = analysed ? pendingFix : engine.autocorrection(for: word, context: context) { final = fix }
+                // Before a semicolon, a stem that only exists with an apostrophe ("couldn", "didn") is left alone:
+                // the semicolon may be a slip for the apostrophe, settled when the next word is finished.
+                let awaitsApostrophe = ch == ";" && engine.startsContraction(word) && !engine.isKnown(normalize(word))
+                if !awaitsApostrophe, let fix = analysed ? pendingFix : engine.autocorrection(for: word, context: context) { final = fix }
                 // Capital at the start of a sentence.
                 if capitalizeSentences, context == [Lexicon.startToken], !(atFieldStart && !capitalizeFieldStart),
                    let first = final.first, first.isLowercase, final.dropFirst().allSatisfy({ !$0.isUppercase }) {
@@ -355,6 +371,9 @@ public final class TypingSession {
             committed = final
             atFieldStart = false
         }
+
+        // Remembered only for the very next word, typed straight after the semicolon.
+        semicolonStem = ch == ";" ? committed : nil
 
         word = ""
         wordStart = nil
