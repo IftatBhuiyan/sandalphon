@@ -30,6 +30,8 @@ echo "rare dictionary words:  $($EVAL Data --unknown "$CACHE/rare.txt" "$@" | ta
 if [[ -n "${SANDALPHON_HELDOUT:-}" ]]; then
   echo "== Typing without looking: random slips in held-out sentences, through a whole session =="
   $EVAL Data --blind "$SANDALPHON_HELDOUT" | tail -5
+  echo "== Engine work per keystroke over a whole typing session (held-out sentences) =="
+  $EVAL Data --session-speed "$SANDALPHON_HELDOUT" | tail -2
   echo "== Going back to fix earlier words (held-out sentences) =="
   $EVAL Data --retro "$SANDALPHON_HELDOUT" | grep -E "^correct|^planted"
   echo "== Confusable real words (their/there, your/you're...) in held-out sentences =="

@@ -23,21 +23,31 @@ you get    I got it from the store yesterday. It's an amazing place, you should 
 - **Fixes typos when you press space.** Swapped letters, missed and doubled letters, neighbouring keys, missing
   apostrophes, missing spaces. It only changes a word when it is confident, and Backspace straight after puts
   your word back and remembers never to touch it again.
+- **Keeps up when you type without looking.** A long word with two or three slips in it (*unibveraiyt*,
+  *tehnolpogy*) is still recognised, as long as nothing else comes close. A two- or three-letter slip that is
+  further from the word than usual is fixed only when the word before it makes the meaning plain (*in te box* →
+  *in the box*), and everyday abbreviations such as *ofc*, *tmp* and *ngl* are in its dictionary.
 - **Fixes the right word in the wrong place.** *Their* for *there*, *your* for *you're*, *loose* for *lose*: once the
   words after it are typed, a word from a short list of easily confused ones is changed if the words on both sides
-  make the other one clearly right.
+  make the other one clearly right. Other real-word slips are caught by the look-back pass below.
 - **Goes back when later words prove an earlier one wrong.** "form" is a real word, so it is left alone, until
-  "the store" follows it. Sandalphon then steps back, fixes it and returns the caret while you keep typing.
+  "the store" follows it. Sandalphon then fixes it behind you: when the text after the word is short and plain,
+  it is rewritten in one burst at the caret instead of the caret travelling back to the word (otherwise the
+  caret steps back and returns, as before). Where the app reports where its text is on screen, light shimmers
+  through the corrected word so you can see what changed. The shimmer is on by default, can be switched off
+  under Settings › Typing, and follows Reduce Motion.
 - **Capitals, punctuation and common grammar slips.** Sentence starts, names, places and acronyms (*london*,
   *nasa*, *mr smith*), *could of*, *your
   welcome*, *a apple*, repeated words, a space before a comma, double space for a full stop.
 - **Suggestions only when you ask.** Press <kbd>⌥ Esc</kbd> for completions and corrections of the word you are
   on, or select a word first to see alternatives. Right-click a selection and choose *Services › Fix Typos with
   Sandalphon* to correct a whole passage (up to 20,000 characters).
-- **Undo from anywhere.** <kbd>⌃⌥Z</kbd> changes the latest correction back even after you have typed on, and
-  the menu bar menu lists the last ten to pick from. Either way the word is remembered and left alone in future.
-  The list lives in memory only.
-- **Learns how you write.** Your own words and phrases, kept in one file on your Mac that you can read or erase.
+- **Undo from anywhere.** <kbd>⌃⌥Z</kbd> changes the latest correction back even after you have typed on, as long
+  as it is still close to the caret and the field still reads as expected; the menu bar menu lists the last ten.
+  A correction too far back to change safely is still remembered, and either way the word is left alone in
+  future. The list lives in memory only.
+- **Learns how you write.** Words and short phrases you use more than once, kept in one file on your Mac that you
+  can read or erase.
 - **Text shortcuts.** Type `;addr` and a space and it becomes your address. Add them in Settings › Shortcuts;
   Delete straight after puts the shortcut back.
 - **Knows when to stay out.** It is off in terminals, code editors and password managers by default, ignores
@@ -64,8 +74,19 @@ It needs macOS 14 or later and runs on Apple silicon and Intel. Updates arrive i
 
 Sandalphon sees every key you press, so this matters more than any feature:
 
-- Everything runs on your Mac. What you type is never stored and never leaves the machine.
-- The only network request is the update check against this repository, which you can switch off.
+- Everything runs on your Mac. What you type never leaves the machine, and no record of your typing is kept:
+  no transcript and no keystroke log.
+- To fit corrections to how you write, it keeps one file of: words and short phrases (up to three words) you
+  have used more than once; words or phrases whose correction you undid, so they are left alone; and the names
+  from your Mac account, so they are never "corrected". Something typed only once is not saved. The file is
+  readable only by your account, excluded from Time Machine, and can be inspected or erased from
+  Settings › Privacy.
+- Secure password fields are invisible to it: macOS withholds their keys from every app. A field that shows a
+  password as you type is an ordinary text field, so switch Sandalphon off in apps where you type secrets in the
+  open. In an app you switch it off in, it makes no corrections and learns nothing, including in that app's
+  pop-up panels once it has identified them.
+- It only goes online to check for, and download, updates from this repository. Automatic checks can be
+  switched off, and updates are signature-checked before they are installed.
 - There is no telemetry, analytics or crash reporting.
 - The code is here to read, and you can [build it yourself](#building-from-source).
 
@@ -73,24 +94,31 @@ More detail is in [SECURITY.md](SECURITY.md).
 
 ## How good is it?
 
-Honest numbers, reproducible with `scripts/benchmark.sh`:
+Honest numbers from version 1.3.0, reproducible with `scripts/benchmark.sh`. The rows marked † use sentences
+from a held-out text that is not shipped; point `SANDALPHON_HELDOUT` at any plain-text file of your own (one
+sentence per line) to get them.
 
 | Test | Result |
 |---|---|
-| Finger slips planted in the 6,000 most common words | 86% fixed automatically, 1.1% changed to the wrong word, the rest left alone; the right word is among the suggestions 97% of the time |
-| 670 real human misspellings with no surrounding context ([Birkbeck sets](https://norvig.com/spell-correct.html)) | 63% fixed automatically, 4.3% changed to the wrong word; the right word is offered 89% of the time |
-| 1,180 misspellings in sentences written by schoolchildren ([Holbrook corpus](https://www.dcs.bbk.ac.uk/~ROGER/corpora.html)), a deliberately hard set | 41% fixed, 20% changed to the wrong word, 39% left; 0.1% of the 22,000 correct words around them changed |
+| † Typing without looking: real sentences with a random finger slip in about 15% of the words, typed through a whole session | 81% of the slips fixed, 2.5% changed to the wrong word; 14 of 37,495 correct words damaged |
+| Finger slips planted in the 6,000 most common words | 86% fixed automatically, 1.2% changed to the wrong word, the rest left alone; the right word is among the suggestions 97% of the time |
+| Long words (8+ letters) with one, two or three slips at once | 94%, 76% and 59% fixed; 0.7%, 3.1% and 3.4% changed to the wrong word |
+| 670 real human misspellings with no surrounding context ([Birkbeck sets](https://norvig.com/spell-correct.html)) | 64% fixed automatically, 4.4% changed to the wrong word; the right word is offered 89% of the time |
+| 1,182 non-word misspellings in sentences written by schoolchildren ([Holbrook corpus](https://www.dcs.bbk.ac.uk/~ROGER/corpora.html)), a deliberately hard set | 41% fixed, 20% changed to the wrong word, 39% left; 35 of the 22,193 correct words around them changed (0.2%) |
 | The 40,000 most common English words, typed correctly | none altered, apart from deliberate fixes such as *cant* → *can't* |
-| 131,000 correctly typed words in unseen sentences, re-examined by the look-back pass | 8 wrongly changed (about 1 in 16,000) |
-| Work per keystroke | 0.13 ms |
+| † 136,000 correctly typed words re-examined by the look-back pass | 12 wrongly changed (about 1 in 11,000) |
+| † 8,691 correct uses of *their/there*, *your/you're*, *its/it's* and the other easily confused words | none changed |
+| † Engine work per keystroke over a whole typing session | about 0.04 ms with suggestions hidden (the default), 0.08 ms with them shown as you type |
 
 Where it is weak: spellings by ear that are far from the real word ("wated" for "waited") are often missed or
 changed to a nearer word; a wrong word that is itself a word is only caught for a short list of easily confused words
 (*their/there/they're*, *your/you're*, *its/it's*, *then/than*, *lose/loose*, *to/too*, *affect/effect*,
-*who's/whose*, *were/where/we're*), and only when the words around it make the right one clear; three- and
-four-letter slips are often ambiguous and are left alone; uncommon first names
-typed in lowercase are sometimes "corrected" (16% in the benchmark); and it only knows English. Capitalised
-names in the middle of a sentence are never touched.
+*who's/whose*, *were/where/we're*), and only when the words around it make the right one clear; a slip in a
+word of one to three letters is fixed only when the word before makes it clear, so about a quarter of those are
+still left as typed; uncommon first names
+typed in lowercase are sometimes "corrected" (17% in the benchmark); and it only knows English. A capitalised
+word it does not know in the middle of a sentence is taken for a name and left alone, unless it is a well-known
+misspelling (*Thier*).
 
 ## How it works
 
@@ -98,8 +126,8 @@ A keyboard event tap watches typing on a dedicated thread. The word in progress 
 noisy-channel model: candidate words come from a weighted edit-distance search over a trie (key adjacency,
 transpositions, doubled letters), and are ranked by an interpolated trigram language model built from 124
 million words of dialogue plus web word frequencies. Nothing in the key path waits on another process: the
-correction is precomputed while you type, and the Accessibility API is only consulted off-thread to confirm
-that the field really contains what was typed before anything is replaced.
+correction is precomputed while you type. The Accessibility API is consulted only off-thread, to check that the
+field really contains what was typed; a fix to an earlier word is made only after that check has passed.
 
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) has the details.
 
