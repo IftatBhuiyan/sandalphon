@@ -178,7 +178,7 @@ public final class Lexicon {
         // How many words each run of three letters (with word edges) appears in.
         trigramWords = [UInt16](repeating: 0, count: 28 * 28 * 28)
         for b in bytes {
-            for k in Lexicon.trigrams(b) where trigramWords[k] < .max { trigramWords[k] += 1 }
+            for k in Set(Lexicon.trigrams(b)) where trigramWords[k] < .max { trigramWords[k] += 1 }
         }
 
         let bi = try Lexicon.text(dataDirectory.appendingPathComponent("bigrams.txt"))

@@ -366,7 +366,10 @@ public final class Engine {
         // A long word typed fast can hold two or three slips at once ("unibveraiyt"). That much damage is
         // accepted only when no other word comes close, and when the letters as typed could not be a word
         // at all: a rare but real word ("abiogenesis") is made of ordinary letter runs, a slip is not.
-        let limit = t.count >= 8 ? max(usual, severalSlips + severalSlipsPerLetter * Float(t.count - 8)) : usual
+        // (The search itself stops at `KeyboardModel.maxCost`; looking further cost a quarter more time per
+        // word for no measurable gain.)
+        let limit = t.count >= 8 && severalSlips > 0
+            ? max(usual, severalSlips + severalSlipsPerLetter * Float(t.count - 8)) : usual
         if best.cost > limit { return nil }
         if best.cost > usual {
             if list.count > 1, best.score - list[1].score < margin * 2 { return nil }
