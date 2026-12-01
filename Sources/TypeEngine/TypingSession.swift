@@ -576,7 +576,8 @@ public final class TypingSession {
         // An earlier correction inside the text this one replaced ("teh the" -> "the") can no longer be changed
         // back in place: its words are gone.
         if let start {
-            let end = start + max(original.count, replacement.count)
+            // Positions here are already those after the change, so only the new text's own range counts.
+            let end = start + replacement.count
             for i in history.indices {
                 guard let s = history[i].start else { continue }
                 if s < end, start < s + history[i].replacement.count { history[i] = history[i].detached() }

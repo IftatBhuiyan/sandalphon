@@ -153,6 +153,11 @@ final class TypingTests: XCTestCase {
             XCTAssertFalse(s.canRevertInPlace(entry.id))
             XCTAssertNil(s.revert(entry.id))
         }
+        // A correction after a look-back fix keeps its own undo ("they're" -> "there" must not cost "rihgt" its).
+        let t = session()
+        t.capitalizeSentences = false
+        _ = t.simulate(typing: "put it over their rihgt now and then ")
+        if let entry = t.history.first(where: { $0.original == "rihgt" }) { XCTAssertTrue(t.canRevertInPlace(entry.id)) }
         // The later one still goes back cleanly.
         if let fix = s.revert() { apply(fix, to: &text) }
         XCTAssertEqual(text, "the the dog ")
