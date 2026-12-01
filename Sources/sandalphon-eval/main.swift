@@ -40,6 +40,135 @@ if let i = args.firstIndex(of: "--session-speed"), i + 1 < args.count {
     }
     exit(0)
 }
+/// Lines up what came out with what was meant when the number of words differs: for each word meant, the word
+/// that came out in its place, or nil if nothing did.
+func aligned(_ meant: [String], _ out: [String]) -> [String?] {
+    if meant.count == out.count { return out }
+    let n = meant.count, m = out.count
+    var cost = [[Int]](repeating: [Int](repeating: 0, count: m + 1), count: n + 1)
+    for i in 0...n { cost[i][0] = i }
+    for j in 0...m { cost[0][j] = j }
+    if n > 0 && m > 0 {
+        for i in 1...n { for j in 1...m {
+            cost[i][j] = min(cost[i - 1][j - 1] + (meant[i - 1] == out[j - 1] ? 0 : 1), cost[i - 1][j] + 1, cost[i][j - 1] + 1)
+        } }
+    }
+    var result = [String?](repeating: nil, count: n)
+    var i = n, j = m
+    while i > 0 && j > 0 {
+        if cost[i][j] == cost[i - 1][j - 1] + (meant[i - 1] == out[j - 1] ? 0 : 1) { result[i - 1] = out[j - 1]; i -= 1; j -= 1 }
+        else if cost[i][j] == cost[i - 1][j] + 1 { i -= 1 } else { j -= 1 }
+    }
+    return result
+}
+
+if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
+    // Real typing: lines of "what was meant<TAB>what was typed", word for word, from real people. Each line is
+    // typed through a whole session (corrections and look-back) and compared with what was meant.
+    let text = (try? String(contentsOfFile: args[i + 1], encoding: .utf8)) ?? ""
+    let limit = args.firstIndex(of: "--limit").flatMap { Int(args[$0 + 1]) } ?? .max
+    let shared = try Engine(lexicon: engine.lexicon, dataDirectory: dataDir)
+    /// What kind of mistake turned `a` (meant) into `b` (typed).
+    func kind(_ a: String, _ b: String) -> String {
+        let x = Array(a), y = Array(b)
+        if x.count == y.count {
+            let diff = x.indices.filter { x[$0] != y[$0] }
+            if diff.count == 1 { return "one wrong letter" }
+            if diff.count == 2, diff[1] == diff[0] + 1, x[diff[0]] == y[diff[1]], x[diff[1]] == y[diff[0]] { return "two letters swapped" }
+            if x.sorted() == y.sorted() { return "letters in the wrong order" }
+        }
+        if a.replacingOccurrences(of: "'", with: "") == b { return "apostrophe missing" }
+        if y.count + 1 == x.count {
+            for k in x.indices where Array(x[..<k] + x[(k + 1)...]) == y {
+                if k == 0 { return "first letter missing" }
+                if k == x.count - 1 { return "last letter missing" }
+                return k > 0 && x[k] == x[k - 1] || k + 1 < x.count && x[k] == x[k + 1] ? "one of a double letter missing" : "letter missing"
+            }
+        }
+        if y.count == x.count + 1 {
+            for k in y.indices where Array(y[..<k] + y[(k + 1)...]) == x {
+                return k > 0 && y[k] == y[k - 1] || k + 1 < y.count && y[k] == y[k + 1] ? "letter doubled" : "extra letter"
+            }
+        }
+        return "several slips"
+    }
+    var byKind: [String: [Int]] = [:], byLength: [String: [Int]] = [:], byForm: [String: [Int]] = [:]
+    var intact = 0, damaged = 0, uneven = 0, lines = 0, perfect = 0, clean = 0, cleanKept = 0
+    var wrongs: [String: Int] = [:], lefts: [String: Int] = [:], harms: [String: Int] = [:]
+    func bucket(_ w: String) -> String { w.count <= 3 ? "1-3 letters" : w.count <= 5 ? "4-5 letters" : w.count <= 7 ? "6-7 letters" : "8+ letters" }
+    func count(_ a: String, _ b: String, _ column: Int) {
+        byKind[kind(a, b), default: [0, 0, 0]][column] += 1
+        byLength[bucket(a), default: [0, 0, 0]][column] += 1
+        byForm[engine.isKnown(b) ? "what was typed is a word" : "what was typed is not a word", default: [0, 0, 0]][column] += 1
+    }
+    let started = Date()
+    var keysTyped = 0
+    for line in text.split(whereSeparator: \.isNewline).prefix(limit) {
+        let halves = line.split(separator: "\t")
+        guard halves.count == 2 else { continue }
+        // Capitals are typed as they were, and compared without case.
+        let words = halves[0].lowercased().split(separator: " ").map(String.init)
+        let typedCased = halves[1].split(separator: " ").map(String.init), typed = typedCased.map { $0.lowercased() }
+        guard words.count == typed.count, words.count >= 3 else { continue }
+        let session = TypingSession(engine: shared) // nothing is learned, so one engine serves every line
+        session.capitalizeSentences = false
+        session.learningEnabled = false
+        session.suggestionsEnabled = false
+        let keys = typedCased.joined(separator: " ") + " "
+        keysTyped += keys.count
+        let produced = session.simulate(typing: keys).lowercased().split(separator: " ").map(String.init)
+        if produced.count != words.count { uneven += 1 }
+        let out = aligned(words, produced)
+        let hadSlip = words != typed
+        if hadSlip { lines += 1 } else { clean += 1 }
+        var right = true
+        for k in words.indices {
+            // Names and other words the engine capitalises are compared without case; apostrophes it adds count as right.
+            if words[k] != typed[k] {
+                count(words[k], typed[k], 0)
+                if out[k] == words[k] { count(words[k], typed[k], 1) } else {
+                    right = false
+                    if out[k] != typed[k] {
+                        count(words[k], typed[k], 2)
+                        wrongs["\(typed[k])->\(out[k] ?? "(gone)") (\(words[k]))", default: 0] += 1
+                    } else { lefts["\(typed[k]) (\(words[k]))", default: 0] += 1 }
+                }
+            } else if out[k] == words[k] { intact += 1 } else {
+                damaged += 1
+                right = false
+                harms["\(words[k])->\(out[k] ?? "(gone)")", default: 0] += 1
+            }
+        }
+        if hadSlip { if right { perfect += 1 } } else if right { cleanKept += 1 }
+    }
+    let seconds = Date().timeIntervalSince(started)
+    func show(_ title: String, _ table: [String: [Int]]) {
+        print(title)
+        for (key, b) in table.sorted(by: { $0.value[0] > $1.value[0] }) {
+            let pad = key.padding(toLength: 30, withPad: " ", startingAt: 0)
+            print(String(format: "  %@ %7d  fixed %5.1f%%  wrong %4.1f%%  left %5.1f%%", pad, b[0], 100 * Double(b[1]) / Double(b[0]),
+                         100 * Double(b[2]) / Double(b[0]), 100 * Double(b[0] - b[1] - b[2]) / Double(b[0])))
+        }
+    }
+    show("by kind of mistake:", byKind)
+    show("by length of the word that was meant:", byLength)
+    show("by what was typed:", byForm)
+    let all = byLength.values.reduce([0, 0, 0]) { [$0[0] + $1[0], $0[1] + $1[1], $0[2] + $1[2]] }
+    print(String(format: "real typing: %d mistakes  fixed %.1f%%  wrong %.1f%%  left %.1f%%;  correctly typed words: %d, damaged %d (%.3f%%)", all[0],
+                 100 * Double(all[1]) / Double(max(all[0], 1)), 100 * Double(all[2]) / Double(max(all[0], 1)),
+                 100 * Double(all[0] - all[1] - all[2]) / Double(max(all[0], 1)), intact + damaged, damaged,
+                 100 * Double(damaged) / Double(max(intact + damaged, 1))))
+    print(String(format: "  sentences with a mistake: %d, came out right: %.1f%%; sentences typed without one: %d, left as typed: %.2f%% (capitals not compared)",
+                 lines, 100 * Double(perfect) / Double(max(lines, 1)), clean, 100 * Double(cleanKept) / Double(max(clean, 1))))
+    print(String(format: "  sentences whose word count changed (lined up before scoring): %d;  %.1f µs per key", uneven, seconds * 1e6 / Double(max(keysTyped, 1))))
+    if args.contains("--verbose") {
+        func top(_ t: [String: Int], _ n: Int) -> String { t.sorted { $0.value > $1.value }.prefix(n).map { "\($0.key) x\($0.value)" }.joined(separator: ", ") }
+        print("  most often wrong:", top(wrongs, 40))
+        print("  most often left:", top(lefts, 60))
+        print("  most often damaged:", top(harms, 40))
+    }
+    exit(0)
+}
 if let i = args.firstIndex(of: "--testset"), i + 1 < args.count {
     // Lines of "right: wrong1 wrong2 ...": isolated human misspellings, no context.
     let text = (try? String(contentsOfFile: args[i + 1], encoding: .utf8)) ?? ""
