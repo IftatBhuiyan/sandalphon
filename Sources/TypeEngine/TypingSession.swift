@@ -75,6 +75,8 @@ public final class TypingSession {
     private var lastCorrection: (original: String, replacement: String, delimiter: String, shortcut: Bool)?
     /// Everything typed since the last whitespace, punctuation included, for matching shortcut keys.
     private var rawToken = ""
+    /// Set when a correction changed the text inside the current token; cleared at the next whitespace.
+    private var rawTokenBroken = false
 
     // Recent corrections, newest last, kept in memory only and never more than `historyLimit`.
     public struct Correction: Identifiable, Equatable {
@@ -159,6 +161,7 @@ public final class TypingSession {
         autoSpacePending = false
         lastCorrection = nil
         rawToken = ""
+        rawTokenBroken = false
         prevRaw = nil
         spaceRun = 0
         atFieldStart = false
@@ -185,6 +188,7 @@ public final class TypingSession {
             before = tail[..<i]
         }
         rawToken = token.count <= 64 ? String(token) : ""
+        rawTokenBroken = false
         while let f = token.first, TypingSession.openers.contains(f) { token = token.dropFirst() }
         if token.isEmpty {
             dirty = false
@@ -214,7 +218,7 @@ public final class TypingSession {
     /// A letter or in-word apostrophe (`.word`), or any other non-delimiter character (`.other`).
     public func character(_ ch: Character) {
         lastCorrection = nil
-        if rawToken.count < 64 { rawToken.append(ch) }
+        if !rawTokenBroken, rawToken.count < 64 { rawToken.append(ch) }
         autoSpacePending = false
         afterSpace = false
         doubleSpaceCandidate = nil
@@ -245,7 +249,10 @@ public final class TypingSession {
         let isSpace = ch == " " || ch == "\t"
         doubleSpaceCandidate = nil
         if let e = expandShortcut(before: ch) { return e }
-        if ch.isWhitespace { rawToken = "" } else if rawToken.count < 64 { rawToken.append(ch) }
+        if ch.isWhitespace {
+            rawToken = ""
+            rawTokenBroken = false
+        } else if !rawTokenBroken, rawToken.count < 64 { rawToken.append(ch) }
 
         // "word " + "." after an accepted suggestion becomes "word."; so does a stray space before a comma.
         let afterAccept = autoSpacePending && [".", ",", "!", "?", ";", ":"].contains(ch)
@@ -290,6 +297,12 @@ public final class TypingSession {
             }
             if final != word || replacedPrevious {
                 edit = Edit(deleteCount: deleteCount, insert: final, repostKey: true)
+                // The text before the caret no longer matches the keys typed, so nothing up to the next space
+                // can be a shortcut ("dont,x" after "dont" became "don't").
+                if !ch.isWhitespace {
+                    rawToken = ""
+                    rawTokenBroken = true
+                }
                 if !ch.isNewline { lastCorrection = (original, final, String(ch), false) }
             }
             let left = Array(context.suffix(2))
@@ -362,7 +375,10 @@ public final class TypingSession {
     /// A shortcut key just finished: replace it with its text, then deliver the key that ended it.
     private func expandShortcut(before ch: Character) -> Edit? {
         guard !shortcuts.isEmpty, !rawToken.isEmpty, var text = shortcuts[rawToken] else { return nil }
-        if !multiline { text = text.replacingOccurrences(of: "\n", with: " ") }
+        if !multiline {
+            // Every kind of line break, so nothing in a shortcut can submit a one-line field.
+            text = String(text.map { $0.isNewline ? " " : $0 })
+        }
         let key = rawToken
         rawToken = ""
         // What follows is the user's own text: start afresh after it.

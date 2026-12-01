@@ -664,7 +664,8 @@ final class Controller {
         handsOff = excludedOwner || (info.map { $0.isSecure || $0.isSearch } ?? false)
         singleLine = info?.isSingleLine ?? false
         session?.capitalizeFieldStart = !singleLine
-        session?.multiline = !singleLine
+        // Line breaks in a shortcut are typed only into a field known to take them.
+        session?.multiline = info.map { !$0.isSingleLine } ?? false
     }
 
     /// Runs once the key has been released to the app: compute suggestions, then locate the caret and
