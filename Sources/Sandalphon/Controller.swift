@@ -159,11 +159,14 @@ final class Controller {
     func saveIfIdle(force: Bool = false, done: (() -> Void)? = nil) {
         guard runLoop != nil else { done?(); return }
         onKeyThread {
-            guard let url = self.userModelURL, let s = self.session,
-                  force || Date().timeIntervalSince(self.lastKey) > 4,
-                  let copy = s.engine.user.takeUnsaved() else { done?(); return }
+            var copy: UserModel?
+            if self.session != nil, force || Date().timeIntervalSince(self.lastKey) > 4 {
+                copy = self.session?.engine.user.takeUnsaved()
+            }
+            let url = self.userModelURL
+            // Always through the queue, so `done` also waits for any earlier write still under way.
             self.saveQueue.async {
-                copy.write(to: url)
+                if let copy, let url { copy.write(to: url) }
                 done?()
             }
         }
@@ -182,7 +185,8 @@ final class Controller {
         onKeyThread {
             guard let url = self.userModelURL, let s = self.session else { return }
             s.engine.user.clear()
-            s.engine.user.save(to: url)
+            // On the same queue as every other write, so an older copy can never land after this one.
+            if let empty = s.engine.user.takeUnsaved() { self.saveQueue.async { empty.write(to: url) } }
             self.caretMoved()
         }
     }
