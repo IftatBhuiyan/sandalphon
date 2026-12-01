@@ -315,6 +315,9 @@ final class Controller {
         }
         guard string.count == 1, let ch = string.first, let scalar = ch.unicodeScalars.first,
               scalar.value >= 0x20, scalar.value != 0x7F, !(0xF700...0xF8FF).contains(scalar.value) else {
+            // Several characters in one event (dictation, a text expander): text we cannot follow is going in,
+            // so nothing known about the field holds any more, least of all a fix waiting to be applied.
+            if string.count > 1 { caretMoved() }
             return pass
         }
         if handsOff {
@@ -476,7 +479,9 @@ final class Controller {
         }
         var units = Array(edit.insert.utf16)
         while !units.isEmpty {
-            let chunk = Array(units.prefix(20))
+            var chunk = Array(units.prefix(20))
+            // Never part a surrogate pair: half a character per event arrives as two broken ones.
+            if chunk.count < units.count, let last = chunk.last, UTF16.isLeadSurrogate(last) { chunk.removeLast() }
             units.removeFirst(chunk.count)
             for down in [true, false] {
                 let e = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down)

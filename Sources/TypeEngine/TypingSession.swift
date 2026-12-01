@@ -485,10 +485,11 @@ public final class TypingSession {
 
         /// Whether the change can be made by deleting back to it and typing the rest again, so the caret
         /// never has to travel. Only for a short stretch of plain text on one line: typing anything else
-        /// again could do something (a line break sends a message, "@" opens a picker).
+        /// again could do something (a line break sends a message, "@" opens a picker). Apostrophes are left
+        /// out because the app may have curled them, and typing a straight one back would change the text.
         public var canRewriteTail: Bool {
             tail.count == back && back <= 48 && !tail.contains("  ")
-                && tail.allSatisfy { $0.isLetter || $0.isNumber || " ,.'!?;-".contains($0) }
+                && tail.allSatisfy { $0.isLetter || $0.isNumber || " ,.!?;-".contains($0) }
         }
     }
 
