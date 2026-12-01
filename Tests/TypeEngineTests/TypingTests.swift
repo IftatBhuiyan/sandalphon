@@ -269,6 +269,40 @@ final class TypingTests: XCTestCase {
         XCTAssertEqual(full("i am here  come and see "), "I am here. Come and see ")
     }
 
+    func testSemicolonForApostrophe() {
+        XCTAssertEqual(type("i;m sure they don;t know it;s here "), "I'm sure they don't know it's here ")
+        XCTAssertEqual(type("we couldn;t and i;ll wait "), "we couldn't and I'll wait ")
+        // A real semicolon is left alone, with or without a space after it.
+        XCTAssertEqual(type("we tried; it failed "), "we tried; it failed ")
+        XCTAssertEqual(type("do it; then rest "), "do it; then rest ")
+        XCTAssertEqual(type("stop it;then go "), "stop it;then go ")
+        XCTAssertEqual(type("so did i; then we left "), "so did I; then we left ")
+        XCTAssertEqual(full("do it;  then rest "), "Do it;  then rest ") // as before this change
+        // Undone once, it is left alone from then on.
+        let s = session()
+        s.capitalizeSentences = false
+        XCTAssertEqual(s.simulate(typing: "i;m \u{8}"), "I;m ")
+        XCTAssertEqual(s.simulate(typing: "i;m here "), "I;m here ")
+        // Inside quotes too.
+        XCTAssertEqual(type("she said \"don;t\" twice "), "she said \"don't\" twice ")
+        // Undoing the correction before the semicolon cancels the join: nothing is deleted by mistake.
+        let u = session()
+        u.capitalizeSentences = false
+        XCTAssertEqual(u.simulate(typing: "we shoud;\u{8}ve "), "we shoud;ve ")
+        // Only the whole word is learned, not the stem as a word of its own.
+        let l = session()
+        l.capitalizeSentences = false
+        _ = l.simulate(typing: "we couldn;t go ")
+        XCTAssertEqual(l.engine.user.count("couldn"), 0)
+        XCTAssertEqual(l.engine.user.count("couldn't"), 1)
+        XCTAssertEqual(type("they said l;chaim again "), "they said l'chaim again ")
+        // A shortcut that happens to be a stem still expands at the semicolon.
+        let t = session()
+        t.capitalizeSentences = false
+        t.shortcuts = ["don": "expanded"]
+        XCTAssertEqual(t.simulate(typing: "don; later "), "expanded; later ")
+    }
+
     func testLeavesGoodTextAlone() {
         let text = "The quick brown fox jumps over the lazy dog. I think we should meet at noon, it's fine. "
         XCTAssertEqual(type(text), text)
