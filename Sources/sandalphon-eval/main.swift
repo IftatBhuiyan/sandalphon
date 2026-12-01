@@ -522,7 +522,8 @@ if let i = args.firstIndex(of: "--blind"), i + 1 < args.count {
                 if right { count(kind, words[k], form(k), 1) } else {
                     clean = false
                     // Left exactly as typed (a joined pair still joined counts as left, not wrong).
-                    let untouched = spacing ? gap[k] == "" && produced.contains(typed[k] + typed[k + 1]) : out[k] == typed[k]
+                    let joined = typed[k] + (k + 1 < typed.count ? typed[k + 1] : "")
+                    let untouched = spacing ? gap[k] == "" && (out[k] == joined || out[k + 1] == joined) : out[k] == typed[k]
                     if !untouched {
                         count(kind, words[k], form(k), 2)
                         if wrongs.count < 40 { wrongs.append("\(typed[k])\(spacing ? "|" + typed[k + 1] : "")->\(out[k] ?? "(gone)") (\(words[k]))") }
