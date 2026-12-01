@@ -34,6 +34,9 @@ public final class TypingSession {
     public var autocorrectEnabled = true
     public var suggestionsEnabled = true
     public var predictionsEnabled = true
+    /// Whether suggestions would be shown as they are found. When they would not (the default: they appear only
+    /// when asked for), completions and predictions are not worked out at all; `eager` still gets them.
+    public var suggestionsVisible = true { didSet { if suggestionsVisible != oldValue { stale = true } } }
     /// Show every reasonable option rather than only the confident ones (the user asked to see them).
     public var eager = false { didSet { if eager != oldValue { stale = true } } }
     /// Capitalise the first word of a sentence.
@@ -719,13 +722,14 @@ public final class TypingSession {
             suggestions = []
             return true
         }
+        let wanted = suggestionsEnabled && !suppressed && (suggestionsVisible || eager)
         if word.isEmpty {
-            suggestions = suggestionsEnabled && !suppressed && predictionsEnabled && afterSpace
+            suggestions = wanted && predictionsEnabled && afterSpace
                 ? engine.predictions(context: context).map { Suggestion(text: $0, isAutocorrect: false) }
                 : []
         } else {
             analysed = true
-            if !suggestionsEnabled || suppressed {
+            if !wanted {
                 // Nothing will be shown, so only the correction is needed (the same decision analyze makes).
                 pendingFix = engine.autocorrection(for: word, context: context)
                 suggestions = []
