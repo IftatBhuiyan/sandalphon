@@ -19,7 +19,8 @@ done
 # Only an empty folder or a previous build of this demo (it has a manifest naming an engine) is replaced.
 # An earlier build is known by its manifest naming an engine file of ours that is really there.
 if [[ -n "$(ls -A "$OUT")" ]]; then
-  PREVIOUS="$(sed -nE 's/.*"engine": *"(engine-[0-9a-f]{10}\.wasm\.gz)".*/\1/p' "$OUT/manifest.json" 2>/dev/null | head -1)"
+  PREVIOUS=""
+  [[ -r "$OUT/manifest.json" ]] && PREVIOUS="$(sed -nE 's/.*"engine": *"(engine-[0-9a-f]{10}\.wasm\.gz)".*/\1/p' "$OUT/manifest.json" | head -1)"
   if [[ -z "$PREVIOUS" || ! -f "$OUT/$PREVIOUS" || ! -f "$OUT/worker.js" ]]; then
     echo "refusing to replace $OUT: it is not empty and not an earlier build of the demo" >&2; exit 2
   fi
