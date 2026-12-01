@@ -292,6 +292,9 @@ final class Controller {
             caretMoved()
             return pass
         case kVK_Delete:
+            // What was typed while out of touch no longer stands as typed: any read of the field will do.
+            blindTyped = ""
+            staleRetries = 0
             if flags.contains(.maskAlternate) {
                 caretMoved()
                 return pass
@@ -309,6 +312,8 @@ final class Controller {
                 return nil
             }
             let edit = handsOff ? nil : session.delimiter("\n")
+            blindTyped = ""   // Return may submit or clear the field, so nothing typed before it need still be there
+            staleRetries = 0
             hidePanel()
             requestSeed()
             if let edit {
@@ -366,6 +371,7 @@ final class Controller {
             // What has been typed since we lost track: a read of the field that does not end with it is out of date.
             blindTyped.append(ch)
             if blindTyped.count > 12 { blindTyped.removeFirst() }
+            staleRetries = 0 // each key gets its own tries
             requestSeed(after: 0.03)
         }
 
@@ -636,6 +642,14 @@ final class Controller {
     }
 
     /// Reads the text before the caret in the background. Applied only if no key arrived in the meantime.
+    /// Text as compared when asking "does the field end with what was typed": apps curl quotes, turn spaces
+    /// into non-breaking ones and capitalise for themselves, and none of that makes a read out of date.
+    private static func loose(_ text: String) -> String {
+        text.lowercased().replacingOccurrences(of: "\u{00A0}", with: " ")
+            .replacingOccurrences(of: "\u{2019}", with: "'").replacingOccurrences(of: "\u{2018}", with: "'")
+            .replacingOccurrences(of: "\u{201C}", with: "\"").replacingOccurrences(of: "\u{201D}", with: "\"")
+    }
+
     private func requestSeed(after delay: TimeInterval = 0.06) {
         guard active else { return }
         let gen = generation
@@ -656,7 +670,7 @@ final class Controller {
                 // would mean treating text that is already there as not yet typed ("i Want": the capital went to
                 // the second word because the first was not in the answer). Ask again shortly instead.
                 if self.blind, !self.blindTyped.isEmpty, let text = usable,
-                   !text.replacingOccurrences(of: "\u{00A0}", with: " ").hasSuffix(self.blindTyped) {
+                   !Controller.loose(text).hasSuffix(Controller.loose(self.blindTyped)) {
                     if self.staleRetries < 3 {
                         self.staleRetries += 1
                         self.requestSeed(after: 0.12)
