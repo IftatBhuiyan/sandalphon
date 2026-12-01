@@ -379,7 +379,8 @@ public final class Engine {
             // Two or three letters that are not a word ("te", "yu", "wrk"). On their own they could be anything,
             // an abbreviation as easily as a slip. They are fixed only when the word before points to one very
             // common word: that pair must have been seen in conversation often.
-            guard tinyWithContext > 0, best.cost <= tinyWithContext, let b = ctx.b, let bi = lexicon.index[best.key],
+            guard tinyWithContext > 0, best.cost <= tinyWithContext, ctx.prev != Lexicon.startToken,
+                  let b = ctx.b, let bi = lexicon.index[best.key],
                   lexicon.logP[Int(bi)] > tinyCommon,
                   let seen = lexicon.conv2[Lexicon.key(b, bi)], seen >= tinyPair else { return nil }
         } else if best.cost > limit { return nil }
@@ -779,7 +780,10 @@ public final class Engine {
         }
 
         var costs: [Int32: Float] = [:]
-        for m in fuzzy(t, maxCost: KeyboardModel.maxCost(length: t.count), prefixMode: false) {
+        // A two-letter word that is a word ("ai", "ok") is only ever swapped for a very near one, as before the
+        // search for two-letter slips was widened.
+        let reach: Float = t.count == 2 && typedKnown ? 0.6 : KeyboardModel.maxCost(length: t.count)
+        for m in fuzzy(t, maxCost: reach, prefixMode: false) {
             costs[m.word] = min(costs[m.word] ?? .infinity, m.cost)
         }
         let currentIndex = lexicon.index[lowerCurrent]

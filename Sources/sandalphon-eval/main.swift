@@ -299,7 +299,7 @@ if let i = args.firstIndex(of: "--blind"), i + 1 < args.count {
     let lexicon = engine.lexicon
     // [slipped, fixed, wrong] and correct words damaged, by length of the intended word.
     var stats: [String: [Int]] = [:]
-    var intact = 0, damaged = 0
+    var intact = 0, damaged = 0, uneven = 0
     var wrongs: [String] = [], lefts: [String] = [], harms: [String] = []
     func bucket(_ w: String) -> String { w.count <= 3 ? "1-3" : w.count <= 5 ? "4-5" : w.count <= 7 ? "6-7" : "8+" }
     for line in text.split(separator: "\n").prefix(args.contains("--all") ? .max : 12000) {
@@ -318,7 +318,12 @@ if let i = args.firstIndex(of: "--blind"), i + 1 < args.count {
         session.suggestionsEnabled = false
         let out = session.simulate(typing: typed.joined(separator: " ") + " ").lowercased()
             .split(whereSeparator: { !($0.isLetter || $0 == "'") }).map(String.init)
-        guard out.count == words.count else { continue } // a split or join changed the word count: skip the line
+        guard out.count == words.count else {
+            // A word was split, joined or lost: the line cannot be lined up, so every slip in it counts as wrong.
+            uneven += 1
+            for k in slipped { stats[bucket(words[k]), default: [0, 0, 0]][0] += 1; stats[bucket(words[k])]![2] += 1 }
+            continue
+        }
         for k in words.indices {
             if slipped.contains(k) {
                 let b = bucket(words[k])
@@ -342,6 +347,7 @@ if let i = args.firstIndex(of: "--blind"), i + 1 < args.count {
     print(String(format: "blind typing: %d slips  fixed %.1f%%  wrong %.1f%%  left %.1f%%;  correct words: %d, damaged %d (%.3f%%)", all[0],
                  100 * Double(all[1]) / Double(all[0]), 100 * Double(all[2]) / Double(all[0]), 100 * Double(all[0] - all[1] - all[2]) / Double(all[0]),
                  intact + damaged, damaged, 100 * Double(damaged) / Double(max(intact + damaged, 1))))
+    print("  lines whose word count changed (their slips are counted as wrong): \(uneven)")
     if args.contains("--verbose") {
         print("  wrong:", wrongs.joined(separator: ", "))
         print("  left:", lefts.joined(separator: ", "))

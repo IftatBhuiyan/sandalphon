@@ -202,6 +202,9 @@ final class TypingTests: XCTestCase {
         XCTAssertEqual(type("put it in te box and close it "), "put it in the box and close it ")
         XCTAssertEqual(type("how are yu doing today "), "how are you doing today ")
         XCTAssertEqual(type("it ws a long day "), "it was a long day ")
+        // The start of a sentence is not a word before it, and a known two-letter word is not a slip.
+        XCTAssertEqual(type("qt is a toolkit "), "qt is a toolkit ")
+        XCTAssertEqual(full("it's ai code for you "), "It's AI code for you ")
         // Abbreviations and short tokens are words in their own right.
         for text in ["save it in tmp for now ", "ofc we can ", "the roi was fine ", "run it with sudo "] {
             XCTAssertEqual(type(text).lowercased(), text, text)
