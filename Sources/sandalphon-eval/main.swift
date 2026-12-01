@@ -292,62 +292,135 @@ func slip(_ w: String, _ rng: inout RNG) -> String {
 }
 var rng = RNG()
 if let i = args.firstIndex(of: "--blind"), i + 1 < args.count {
-    // Typing without looking: real sentences with a random slip in some words, typed through a whole session
-    // (corrections and look-back), then compared word by word with what was meant.
+    // Typing without looking: real sentences with slips of many kinds planted in them, typed through a whole
+    // session (corrections and look-back), then compared word by word with what was meant.
     let text = (try? String(contentsOfFile: args[i + 1], encoding: .utf8)) ?? ""
     let rate = args.firstIndex(of: "--rate").flatMap { Double(args[$0 + 1]) } ?? 0.15
     let lexicon = engine.lexicon
-    // [slipped, fixed, wrong] and correct words damaged, by length of the intended word.
-    var stats: [String: [Int]] = [:]
-    var intact = 0, damaged = 0, uneven = 0
+    let vowels: [Character] = ["a", "e", "i", "o", "u"]
+    // The kinds of slip, with how often each is planted. The first five are single finger slips; the rest are
+    // what fast, unwatched typing adds on top.
+    let kinds: [(name: String, weight: Int)] = [
+        ("neighbouring key", 16), ("two letters swapped", 16), ("letter missing", 14), ("letter doubled", 8),
+        ("extra neighbouring key", 8), ("letter two places early", 6), ("wrong vowel", 6), ("last letter missing", 6),
+        ("two slips in one word", 8), ("space missing", 6), ("space doubled", 6),
+    ]
+    let totalWeight = kinds.reduce(0) { $0 + $1.weight }
+    func plant(_ w: String, _ kind: String) -> String {
+        var c = Array(w)
+        switch kind {
+        case "neighbouring key": let k = Int.random(in: 0..<c.count, using: &rng); c[k] = neighbour(c[k], &rng)
+        case "two letters swapped": if c.count >= 2 { let k = Int.random(in: 0..<(c.count - 1), using: &rng); c.swapAt(k, k + 1) }
+        case "letter missing": if c.count >= 3 { c.remove(at: Int.random(in: 1..<(c.count - 1), using: &rng)) }
+        case "letter doubled": let k = Int.random(in: 0..<c.count, using: &rng); c.insert(c[k], at: k)
+        case "extra neighbouring key": let k = Int.random(in: 1...c.count, using: &rng); c.insert(neighbour(c[k - 1], &rng), at: k)
+        case "letter two places early":
+            if c.count >= 4 { let k = Int.random(in: 2..<c.count, using: &rng); let ch = c.remove(at: k); c.insert(ch, at: k - 2) }
+        case "wrong vowel":
+            let at = c.indices.filter { vowels.contains(c[$0]) }
+            if let k = at.randomElement(using: &rng) { c[k] = vowels.filter { $0 != c[k] }.randomElement(using: &rng)! }
+        case "last letter missing": if c.count >= 3 { c.removeLast() }
+        case "two slips in one word":
+            let once = slip(w, &rng)
+            return once.count >= 2 ? slip(once, &rng) : once
+        default: break
+        }
+        return String(c)
+    }
+    // [planted, fixed, wrong] by kind of slip, by length of the intended word, and by whether the slip is itself a word.
+    var byKind: [String: [Int]] = [:], byLength: [String: [Int]] = [:], byForm: [String: [Int]] = [:]
+    var intact = 0, damaged = 0, uneven = 0, lines = 0, perfect = 0
     var wrongs: [String] = [], lefts: [String] = [], harms: [String] = []
-    func bucket(_ w: String) -> String { w.count <= 3 ? "1-3" : w.count <= 5 ? "4-5" : w.count <= 7 ? "6-7" : "8+" }
+    func bucket(_ w: String) -> String { w.count <= 3 ? "1-3 letters" : w.count <= 5 ? "4-5 letters" : w.count <= 7 ? "6-7 letters" : "8+ letters" }
+    func count(_ kind: String, _ word: String, _ form: String, _ column: Int) {
+        for (table, key) in [(0, kind), (1, bucket(word)), (2, form)] {
+            switch table {
+            case 0: byKind[key, default: [0, 0, 0]][column] += 1
+            case 1: byLength[key, default: [0, 0, 0]][column] += 1
+            default: byForm[key, default: [0, 0, 0]][column] += 1
+            }
+        }
+    }
     for line in text.split(separator: "\n").prefix(args.contains("--all") ? .max : 12000) {
         let words = line.lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
             .split(whereSeparator: { !($0.isLetter || $0 == "'") }).map(String.init)
         guard words.count >= 4, words.count <= 30, words.allSatisfy({ lexicon.contains($0) }) else { continue }
-        var typed = words
-        var slipped = Set<Int>()
-        for k in words.indices where words[k].count >= 2 && !words[k].contains("'") && Double.random(in: 0..<1, using: &rng) < rate {
-            let t = slip(words[k], &rng)
-            if t != words[k] { typed[k] = t; slipped.insert(k) }
+        var typed = words, gap = [String](repeating: " ", count: words.count)
+        var slips: [Int: String] = [:]      // word index -> kind
+        var partner = Set<Int>()            // the word after a missing or doubled space
+        for k in words.indices where words[k].count >= 2 && !words[k].contains("'") && !partner.contains(k)
+            && Double.random(in: 0..<1, using: &rng) < rate {
+            var pick = Int.random(in: 0..<totalWeight, using: &rng)
+            let kind = kinds.first { pick -= $0.weight; return pick < 0 }!.name
+            if kind == "space missing" || kind == "space doubled" {
+                guard k + 1 < words.count else { continue }
+                gap[k] = kind == "space missing" ? "" : "  "
+                slips[k] = kind
+                partner.insert(k + 1)
+            } else {
+                let t = plant(words[k], kind)
+                if t != words[k], t.count >= 1 { typed[k] = t; slips[k] = kind }
+            }
         }
+        guard !slips.isEmpty else { continue }
+        lines += 1
         let session = TypingSession(engine: try Engine(lexicon: lexicon, dataDirectory: dataDir))
         session.capitalizeSentences = false
         session.learningEnabled = false
         session.suggestionsEnabled = false
-        let out = session.simulate(typing: typed.joined(separator: " ") + " ").lowercased()
-            .split(whereSeparator: { !($0.isLetter || $0 == "'") }).map(String.init)
+        var keys = ""
+        for k in words.indices { keys += typed[k] + (k + 1 < words.count ? gap[k] : " ") }
+        // Split on spaces only, so an added full stop or a joined word shows up as a difference.
+        let out = session.simulate(typing: keys).lowercased().split(separator: " ").map(String.init)
+        func form(_ k: Int) -> String {
+            if gap[k] != " " { return "spacing slip" }
+            return engine.isKnown(typed[k]) ? "slip is itself a word" : "slip is not a word"
+        }
         guard out.count == words.count else {
             // A word was split, joined or lost: the line cannot be lined up, so every slip in it counts as wrong.
             uneven += 1
-            for k in slipped { stats[bucket(words[k]), default: [0, 0, 0]][0] += 1; stats[bucket(words[k])]![2] += 1 }
+            for (k, kind) in slips { count(kind, words[k], form(k), 0); count(kind, words[k], form(k), 2) }
             continue
         }
+        var clean = true
         for k in words.indices {
-            if slipped.contains(k) {
-                let b = bucket(words[k])
-                stats[b, default: [0, 0, 0]][0] += 1
-                if out[k] == words[k] { stats[b]![1] += 1 }
-                else if out[k] != typed[k] { stats[b]![2] += 1; if wrongs.count < 40 { wrongs.append("\(typed[k])->\(out[k]) (\(words[k]))") } }
-                else if lefts.count < 60 { lefts.append("\(typed[k]) (\(words[k]))") }
-            } else if out[k] == words[k] || out[k] == words[k].replacingOccurrences(of: "'", with: "") { intact += 1 } else {
+            if let kind = slips[k] {
+                count(kind, words[k], form(k), 0)
+                let spacing = gap[k] != " "
+                let right = out[k] == words[k] && (!spacing || out[k + 1] == words[k + 1])
+                if right { count(kind, words[k], form(k), 1) } else {
+                    clean = false
+                    if spacing || out[k] != typed[k] {
+                        count(kind, words[k], form(k), 2)
+                        if wrongs.count < 40 { wrongs.append("\(typed[k])\(spacing ? "|" + typed[k + 1] : "")->\(out[k]) (\(words[k]))") }
+                    } else if lefts.count < 60 { lefts.append("\(typed[k]) (\(words[k]))") }
+                }
+            } else if partner.contains(k) { continue } else if out[k] == words[k] { intact += 1 } else {
                 damaged += 1
+                clean = false
                 if harms.count < 40 { harms.append("\(words[k])->\(out[k])") }
             }
         }
+        if clean { perfect += 1 }
     }
-    var all = [0, 0, 0]
-    for key in stats.keys.sorted() {
-        let b = stats[key]!
-        for j in 0..<3 { all[j] += b[j] }
-        print(String(format: "  %@ letters: %6d slips  fixed %.1f%%  wrong %.1f%%  left %.1f%%", key, b[0], 100 * Double(b[1]) / Double(b[0]),
-                     100 * Double(b[2]) / Double(b[0]), 100 * Double(b[0] - b[1] - b[2]) / Double(b[0])))
+    func show(_ title: String, _ table: [String: [Int]], order: [String]? = nil) {
+        print(title)
+        for key in order ?? table.keys.sorted() {
+            guard let b = table[key], b[0] > 0 else { continue }
+            let pad = key.padding(toLength: 26, withPad: " ", startingAt: 0)
+            print(String(format: "  %@ %6d  fixed %5.1f%%  wrong %4.1f%%  left %5.1f%%", pad, b[0], 100 * Double(b[1]) / Double(b[0]),
+                         100 * Double(b[2]) / Double(b[0]), 100 * Double(b[0] - b[1] - b[2]) / Double(b[0])))
+        }
     }
+    show("by kind of slip:", byKind, order: kinds.map(\.name))
+    show("by length of the intended word:", byLength)
+    show("by what was typed:", byForm)
+    let all = byLength.values.reduce([0, 0, 0]) { [$0[0] + $1[0], $0[1] + $1[1], $0[2] + $1[2]] }
     print(String(format: "blind typing: %d slips  fixed %.1f%%  wrong %.1f%%  left %.1f%%;  correct words: %d, damaged %d (%.3f%%)", all[0],
                  100 * Double(all[1]) / Double(all[0]), 100 * Double(all[2]) / Double(all[0]), 100 * Double(all[0] - all[1] - all[2]) / Double(all[0]),
                  intact + damaged, damaged, 100 * Double(damaged) / Double(max(intact + damaged, 1))))
-    print("  lines whose word count changed (their slips are counted as wrong): \(uneven)")
+    print(String(format: "  sentences with a slip: %d, came out exactly right: %.1f%%; word count changed (slips counted as wrong): %d",
+                 lines, 100 * Double(perfect) / Double(max(lines, 1)), uneven))
     if args.contains("--verbose") {
         print("  wrong:", wrongs.joined(separator: ", "))
         print("  left:", lefts.joined(separator: ", "))
