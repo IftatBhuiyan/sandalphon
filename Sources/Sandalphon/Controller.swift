@@ -20,6 +20,8 @@ struct Settings {
     var grammar = true
     var doubleSpacePeriod = true
     var retro = true
+    /// Light sweeps through the letters of a word changed behind the caret.
+    var shimmer = true
     var excluded: Set<String> = Settings.defaultExcluded
 
     /// Terminals, code editors and password managers: prose correction does more harm than good there.
@@ -364,6 +366,7 @@ final class Controller {
         var held = false
         if let fix = session.takeRetro() {
             inject(fix)
+            shimmer(over: fix)
             held = true
         }
         if session.kind(of: ch) == .delimiter {
@@ -461,6 +464,23 @@ final class Controller {
     }
 
     /// Steps back to an earlier word, replaces it, and returns to where the caret was.
+    private lazy var shimmerOverlay = ShimmerOverlay() // made and used on the main thread only
+    private var shimmerEpoch = 0                       // key thread; moves on whenever the caret may have moved
+
+    /// Shimmers the letters of the word a look-back fix has just changed, where the app reports its position.
+    private func shimmer(over fix: TypingSession.RetroFix) {
+        guard settings.shimmer, !fix.insert.isEmpty else { return }
+        let epoch = shimmerEpoch
+        axQueue.asyncAfter(deadline: .now() + 0.06) {
+            guard let found = self.reader.bounds(of: fix.insert, followedBy: fix.tail, endingBack: fix.back) else { return }
+            self.onKeyThread {
+                // A click or a switch of app since then: the word is no longer where it was found.
+                guard epoch == self.shimmerEpoch else { return }
+                DispatchQueue.main.async { self.shimmerOverlay.flash(fix.insert, over: found.rect, font: found.font) }
+            }
+        }
+    }
+
     /// Changes a word behind the caret. Where it is safe, everything from the word to the caret is deleted
     /// and typed again in one burst, so the caret never visibly travels and nothing typed meanwhile can land
     /// in the wrong place. Otherwise the caret steps back with the arrow keys, makes the change and returns.
@@ -593,6 +613,8 @@ final class Controller {
     /// The caret may have moved: drop what we know and look at the field again shortly.
     private func caretMoved() {
         generation &+= 1
+        shimmerEpoch &+= 1
+        DispatchQueue.main.async { self.shimmerOverlay.cancel() }
         requested = false
         selectionItems = nil
         blind = false

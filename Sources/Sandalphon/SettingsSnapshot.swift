@@ -6,7 +6,34 @@ import SwiftUI
 ///
 ///   swift build && .build/debug/Sandalphon --snapshot-settings DIR [--untrusted]
 enum SettingsSnapshot {
+    /// `--snapshot-shimmer FILE`: draws the glow over a sample line of text and saves a frame of it.
+    private static func shimmer(to path: String) {
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        let window = NSWindow(contentRect: NSRect(x: 200, y: 400, width: 420, height: 60), styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+        let label = NSTextField(labelWithString: "we got it from the store today")
+        label.font = .systemFont(ofSize: 18)
+        label.frame = NSRect(x: 16, y: 18, width: 400, height: 24)
+        window.contentView?.addSubview(label)
+        window.orderFrontRegardless()
+        let prefix = ("we got it " as NSString).size(withAttributes: [.font: label.font!]).width
+        let word = ("from" as NSString).size(withAttributes: [.font: label.font!])
+        let rect = CGRect(x: window.frame.minX + 18 + prefix, y: window.frame.minY + 18 + (24 - word.height), width: word.width, height: word.height)
+        let overlay = ShimmerOverlay()
+        overlay.flash("from", over: rect, font: CommandLine.arguments.contains("--guess-font") ? nil : label.font)
+        let area = CGRect(x: window.frame.minX, y: NSScreen.screens[0].frame.height - window.frame.maxY, width: 420, height: 60)
+        for (n, wait) in [0.12, 0.12, 0.12].enumerated() {
+            RunLoop.main.run(until: Date().addingTimeInterval(wait))
+            if let image = CGWindowListCreateImage(area, .optionOnScreenOnly, kCGNullWindowID, .bestResolution) {
+                try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?
+                    .write(to: URL(fileURLWithPath: path + "-\(n).png"))
+            }
+        }
+        exit(0)
+    }
+
     static func run(arguments: [String]) {
+        if let i = arguments.firstIndex(of: "--snapshot-shimmer"), i + 1 < arguments.count { shimmer(to: arguments[i + 1]) }
         guard let i = arguments.firstIndex(of: "--snapshot-settings"), i + 1 < arguments.count else { return }
         let dir = URL(fileURLWithPath: arguments[i + 1])
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

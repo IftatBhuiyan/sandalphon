@@ -80,6 +80,42 @@ final class FocusReader {
         return flipped(b.width > 2 ? b : CGRect(x: b.maxX, y: b.minY, width: 1, height: b.height))
     }
 
+    /// Where on screen `word` stands, when it ends about `back` characters before the caret. A few more keys
+    /// may have been typed since `back` was counted, so nearby positions are tried and the text is checked.
+    /// Nil if the app does not report positions (most web content) or the word is not found there.
+    func bounds(of word: String, followedBy tail: String, endingBack back: Int) -> (rect: CGRect, font: NSFont?)? {
+        var found = attribute(system, kAXFocusedUIElementAttribute as String)
+        if found == nil, frontPID != 0 {
+            found = attribute(AXUIElementCreateApplication(frontPID), kAXFocusedUIElementAttribute as String)
+        }
+        guard let focused = found, CFGetTypeID(focused) == AXUIElementGetTypeID() else { return nil }
+        let el = focused as! AXUIElement
+        guard let sel = attribute(el, kAXSelectedTextRangeAttribute as String), CFGetTypeID(sel) == AXValueGetTypeID() else { return nil }
+        var range = CFRange()
+        guard AXValueGetValue(sel as! AXValue, .cfRange, &range), range.length == 0 else { return nil }
+        let length = (word as NSString).length
+        let expected = word + tail, expectedLength = (expected as NSString).length
+        for extra in 0...3 {
+            // The word must be followed by exactly what was typed after it, or it is some other "to".
+            // Accessibility counts in UTF-16 units, so the tail is measured that way too.
+            let behind = tail.count == back ? (tail as NSString).length : back
+            let start = range.location - behind - extra - length
+            guard start >= 0, let whole = rangeValue(start, expectedLength), let r = rangeValue(start, length),
+                  parameterized(el, kAXStringForRangeParameterizedAttribute as String, whole) as? String == expected else { continue }
+            guard let b = rect(parameterized(el, kAXBoundsForRangeParameterizedAttribute as String, r)), b.height > 1 else { return nil }
+            // Native text views report the font; web content usually does not.
+            var font: NSFont?
+            if let styled = parameterized(el, kAXAttributedStringForRangeParameterizedAttribute as String, r) as? NSAttributedString,
+               styled.length > 0,
+               let info = styled.attribute(NSAttributedString.Key("AXFont"), at: 0, effectiveRange: nil) as? [String: Any],
+               let name = info["AXFontName"] as? String, let size = (info["AXFontSize"] as? NSNumber)?.doubleValue, size > 4 {
+                font = NSFont(name: name, size: size)
+            }
+            return (flipped(b), font)
+        }
+        return nil
+    }
+
     func read() -> FocusInfo? {
         // The system-wide lookup sometimes fails (Chrome, or while a system dialog is up); asking the
         // frontmost app directly still works.
