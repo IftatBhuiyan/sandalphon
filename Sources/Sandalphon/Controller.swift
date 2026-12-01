@@ -188,6 +188,7 @@ final class Controller {
     private func applySettings() {
         session?.autocorrectEnabled = settings.autocorrect
         session?.suggestionsEnabled = settings.mode != .never
+        session?.suggestionsVisible = settings.mode == .whileTyping
         session?.predictionsEnabled = settings.predictions
         session?.capitalizeSentences = settings.capitalizeSentences
         session?.grammarEnabled = settings.grammar
