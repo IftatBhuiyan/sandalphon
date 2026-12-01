@@ -644,12 +644,15 @@ public final class Engine {
     /// Returns the text that should replace both words, or nil.
     public func pairFix(prev: String, word: String) -> String? {
         let p = normalize(prev), w = normalize(word)
-        guard !p.isEmpty, !w.isEmpty, !user.keep.contains(p + " " + w) else { return nil }
+        // Not when either word is one the user said to leave alone, and not in text typed in capitals.
+        guard !p.isEmpty, !w.isEmpty, !user.keep.contains(p + " " + w), !user.keep.contains(p), !user.keep.contains(w),
+              !(prev.count > 1 && CasePattern(prev) == .upper), !(word.count > 1 && CasePattern(word) == .upper) else { return nil }
         let capital = prev.first?.isUppercase == true && p != "i"
         func cased(_ s: String) -> String { capital ? s.prefix(1).uppercased() + s.dropFirst() : s }
 
         if let fixed = phrases[p + " " + w] { return cased(fixed) }
-        if p == w, Engine.repeatable.contains(p) { return prev }
+        // (A capital letter typed twice is a label, "A A rated", not a repeated word.)
+        if p == w, Engine.repeatable.contains(p), !(word.count == 1 && word == prev && word.first?.isUppercase == true) { return prev }
         guard let wi = lexicon.index[w], CasePattern(word) == .lower, let first = w.first else { return nil }
         if p == "a", "aeio".contains(first), w.count >= 2, !Engine.notAfterA.contains(w), !w.hasPrefix("eu") {
             return cased("an") + " " + word
@@ -805,6 +808,13 @@ public final class Engine {
         guard best.score - currentScore >= margin else { return nil }
         let pattern = CasePattern(current)
         return pattern.apply(to: lexicon.displayForm(best.word))
+    }
+
+    /// Whether `word` hardly ever ends a sentence ("to", "the", "my", "and"), so that a second space after it
+    /// is a slip of the thumb and not the double-space full stop.
+    public func rarelyEndsSentence(_ word: String) -> Bool {
+        guard let share = lexicon.endsSentenceShare(normalize(word)) else { return false }
+        return share < 0.12
     }
 
     // MARK: - Learning

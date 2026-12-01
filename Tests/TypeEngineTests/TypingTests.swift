@@ -111,9 +111,23 @@ final class TypingTests: XCTestCase {
         XCTAssertEqual(s.simulate(typing: "omw \u{8}"), "omw ")
         XCTAssertEqual(s.simulate(typing: "omw \u{8}now "), "omw now ")
         XCTAssertFalse(s.engine.user.keep.contains("omw"))
-        // In a single-line field a newline in the text becomes a space.
+        // In a single-line field a newline in the text becomes a space, whichever kind it is.
         s.multiline = false
         XCTAssertEqual(s.simulate(typing: ";addr "), "1 Infinite Loop Cupertino ")
+        s.shortcuts = [";x": "First\r\nSecond\rThird\u{2028}Fourth"]
+        XCTAssertEqual(s.simulate(typing: ";x "), "First Second Third Fourth ")
+        // A key that only matches because a correction changed the text before it must not fire.
+        s.multiline = true
+        s.shortcuts = ["dont,x": "replacement"]
+        XCTAssertEqual(s.simulate(typing: "dont,x "), "don't,x ")
+        // ...and that block ends when the caret moves somewhere else.
+        s.shortcuts = ["omw": "on my way"]
+        var buffer = ""
+        for ch in "dont," { s.type(ch, into: &buffer) }
+        s.reset()
+        buffer = ""
+        for ch in "omw " { s.type(ch, into: &buffer) }
+        XCTAssertEqual(buffer, "on my way ")
     }
 
     /// Applies a change to an earlier part of `buffer`, as the app does with arrow keys.
@@ -141,6 +155,26 @@ final class TypingTests: XCTestCase {
         XCTAssertEqual(text, "teh cat sat on teh mat and then ")
         XCTAssertTrue(s.history.isEmpty)
         XCTAssertNil(s.revert())
+    }
+
+    func testUndoIsNotOfferedInPlaceForWordsThatAreGone() {
+        // "teh" becomes "the", then "the the" becomes "the": the first correction's word no longer exists.
+        let s = session()
+        s.capitalizeSentences = false
+        var text = s.simulate(typing: "teh the dog ")
+        XCTAssertEqual(text, "the dog ")
+        for entry in s.history where entry.original == "teh" {
+            XCTAssertFalse(s.canRevertInPlace(entry.id))
+            XCTAssertNil(s.revert(entry.id))
+        }
+        // A correction after a look-back fix keeps its own undo ("they're" -> "there" must not cost "rihgt" its).
+        let t = session()
+        t.capitalizeSentences = false
+        _ = t.simulate(typing: "put it over their rihgt now and then ")
+        if let entry = t.history.first(where: { $0.original == "rihgt" }) { XCTAssertTrue(t.canRevertInPlace(entry.id)) }
+        // The later one still goes back cleanly.
+        if let fix = s.revert() { apply(fix, to: &text) }
+        XCTAssertEqual(text, "the the dog ")
     }
 
     func testUndoHistoryLimitsAndCaretMoves() {
@@ -209,6 +243,30 @@ final class TypingTests: XCTestCase {
         for text in ["save it in tmp for now ", "ofc we can ", "the roi was fine ", "run it with sudo "] {
             XCTAssertEqual(type(text).lowercased(), text, text)
         }
+    }
+
+    func testPhraseFixesRespectKeptWordsAndCapitals() {
+        XCTAssertEqual(type("i think your going to love it "), "I think you're going to love it ")
+        XCTAssertEqual(type("an A A rated battery "), "an A A rated battery ")
+        // Typed in capitals on purpose.
+        XCTAssertEqual(type("YOUR GOING HOME "), "YOUR GOING HOME ")
+        // A word the user said to leave alone is left alone inside a phrase too.
+        let s = session()
+        s.capitalizeSentences = false
+        s.engine.keep(word: "your")
+        XCTAssertEqual(s.simulate(typing: "about your going to prison "), "about your going to prison ")
+    }
+
+    func testAccidentalDoubleSpaceIsNotAFullStop() {
+        // After a word that hardly ever ends a sentence, a second space is a slip and is dropped.
+        XCTAssertEqual(full("i want to  keep improving the  model "), "I want to keep improving the model ")
+        // Dropping it changes nothing else: a repeat is still caught, a stray space before a comma still goes,
+        // and Backspace still undoes the correction made at the first space.
+        XCTAssertEqual(type("i want to  to keep going "), "I want to keep going ")
+        XCTAssertEqual(type("the shop i went to  , then home "), "the shop I went to, then home ")
+        XCTAssertEqual(type("in hte  \u{8}"), "in hte ")
+        // After a word that can end one, two spaces still make a full stop.
+        XCTAssertEqual(full("i am here  come and see "), "I am here. Come and see ")
     }
 
     func testLeavesGoodTextAlone() {
