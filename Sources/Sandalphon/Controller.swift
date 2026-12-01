@@ -62,6 +62,8 @@ final class Controller {
     private var historyVersionSent = -1
     /// We started typing without knowing what is in the field; keep trying to find out between keys.
     private var blind = false
+    private var blindTyped = ""            // the keys typed since the session lost track of the field
+    private var staleRetries = 0
     private var generation: UInt64 = 0
     private var lastKey = Date.distantPast
     /// The user pressed the shortcut: show suggestions until this word is finished.
@@ -358,8 +360,14 @@ final class Controller {
         if session.needsSeed {
             session.seed(textBeforeCaret: nil)
             blind = true
+            blindTyped = ""
         }
-        if blind { requestSeed(after: 0.03) }
+        if blind {
+            // What has been typed since we lost track: a read of the field that does not end with it is out of date.
+            blindTyped.append(ch)
+            if blindTyped.count > 12 { blindTyped.removeFirst() }
+            requestSeed(after: 0.03)
+        }
 
         // A revision to an earlier word that has been checked against the field goes in now, ahead of this
         // key, so it can never interleave with what is being typed.
@@ -618,6 +626,8 @@ final class Controller {
         requested = false
         selectionItems = nil
         blind = false
+        blindTyped = ""
+        staleRetries = 0
         session?.eager = false
         session?.reset()
         publishHistory()
@@ -642,8 +652,21 @@ final class Controller {
                 if self.handsOff { return }
                 let usable = info?.selectionLength == 0 ? info?.textBefore : nil
                 if usable == nil && self.blind { return } // still nothing to go on; keep the hands-off state
+                // Some apps answer with the field as it was before the last keys landed. Taking that at its word
+                // would mean treating text that is already there as not yet typed ("i Want": the capital went to
+                // the second word because the first was not in the answer). Ask again shortly instead.
+                if self.blind, !self.blindTyped.isEmpty, let text = usable,
+                   !text.replacingOccurrences(of: "\u{00A0}", with: " ").hasSuffix(self.blindTyped) {
+                    if self.staleRetries < 3 {
+                        self.staleRetries += 1
+                        self.requestSeed(after: 0.12)
+                    }
+                    return
+                }
+                self.staleRetries = 0
                 session.seed(textBeforeCaret: usable)
                 self.blind = usable == nil
+                self.blindTyped = ""
                 if usable != nil { session.updateSuggestions() }
             }
         }
