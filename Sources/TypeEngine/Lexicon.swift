@@ -55,6 +55,15 @@ public final class Lexicon {
     var start: Int32 = -1
     // Conversational model: counts per lexicon index (plus `start`), bigrams and trigrams.
     var convUni: [Float] = []
+    /// How often each word was followed by another word in the same line of conversation.
+    var convFollowed: [Float] = []
+
+    /// The share of a word's uses that end a line of conversation: "to" 4%, "the" 6%, "you" 16%, "here" 56%.
+    /// Nil for a word seen too rarely to say.
+    func endsSentenceShare(_ word: String) -> Float? {
+        guard let i = index[word], convUni[Int(i)] >= 2000 else { return nil }
+        return max(0, 1 - convFollowed[Int(i)] / convUni[Int(i)])
+    }
     var conv2: [UInt64: Float] = [:]
     var conv3: [UInt64: Float] = [:]
     // Followers, most frequent first, as ranges into flat arrays.
@@ -196,6 +205,7 @@ public final class Lexicon {
 
         start = Int32(words.count)
         convUni = [Float](repeating: 0, count: words.count + 1)
+        convFollowed = [Float](repeating: 0, count: words.count + 1)
         guard !convIDs.isEmpty else { return }
         var map = [Int32](repeating: -1, count: convIDs.count)
         for (id, w) in convIDs.enumerated() {
@@ -213,6 +223,7 @@ public final class Lexicon {
                     let a = map[Int(raw.loadUnaligned(fromByteOffset: r * 12, as: UInt32.self))]
                     let b = map[Int(raw.loadUnaligned(fromByteOffset: r * 12 + 4, as: UInt32.self))]
                     let c = Float(raw.loadUnaligned(fromByteOffset: r * 12 + 8, as: UInt32.self))
+                    if a >= 0 { convFollowed[Int(a)] += c }
                     guard a >= 0, b >= 0, b != start else { continue }
                     if a != current {
                         if current >= 0 { f2Range[current] = from..<f2Word.count }

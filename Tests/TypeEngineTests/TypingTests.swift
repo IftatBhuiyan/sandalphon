@@ -257,6 +257,18 @@ final class TypingTests: XCTestCase {
         XCTAssertEqual(s.simulate(typing: "about your going to prison "), "about your going to prison ")
     }
 
+    func testAccidentalDoubleSpaceIsNotAFullStop() {
+        // After a word that hardly ever ends a sentence, a second space is a slip and is dropped.
+        XCTAssertEqual(full("i want to  keep improving the  model "), "I want to keep improving the model ")
+        // Dropping it changes nothing else: a repeat is still caught, a stray space before a comma still goes,
+        // and Backspace still undoes the correction made at the first space.
+        XCTAssertEqual(type("i want to  to keep going "), "I want to keep going ")
+        XCTAssertEqual(type("the shop i went to  , then home "), "the shop I went to, then home ")
+        XCTAssertEqual(type("in hte  \u{8}"), "in hte ")
+        // After a word that can end one, two spaces still make a full stop.
+        XCTAssertEqual(full("i am here  come and see "), "I am here. Come and see ")
+    }
+
     func testLeavesGoodTextAlone() {
         let text = "The quick brown fox jumps over the lazy dog. I think we should meet at noon, it's fine. "
         XCTAssertEqual(type(text), text)

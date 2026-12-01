@@ -810,6 +810,13 @@ public final class Engine {
         return pattern.apply(to: lexicon.displayForm(best.word))
     }
 
+    /// Whether `word` hardly ever ends a sentence ("to", "the", "my", "and"), so that a second space after it
+    /// is a slip of the thumb and not the double-space full stop.
+    public func rarelyEndsSentence(_ word: String) -> Bool {
+        guard let share = lexicon.endsSentenceShare(normalize(word)) else { return false }
+        return share < 0.12
+    }
+
     // MARK: - Learning
 
     /// Records a word the user committed (after any correction), so future suggestions adapt.
