@@ -78,6 +78,10 @@ public final class Engine {
     /// under the stricter conditions in `decide`. Set SANDALPHON_SEVERAL_SLIPS=0 for the old behaviour.
     var severalSlips: Float = env("SANDALPHON_SEVERAL_SLIPS") ?? 1.9
     var severalSlipsPerLetter: Float = 0.2
+    var rareWordRatio: Float = env("SANDALPHON_RARE_RATIO") ?? 0
+    var rareWordSeen: Float = env("SANDALPHON_RARE_SEEN") ?? 200
+    var rareWordCost: Float = env("SANDALPHON_RARE_COST") ?? 0.6
+    var rareWordCommon: Float = env("SANDALPHON_RARE_COMMON") ?? -10
     /// Two or three letters that are not a word: how far the fix may be when the word before supports it, how
     /// often that pair must have been seen, and how common the fix must be. SANDALPHON_TINY_CTX=0 switches it off.
     var tinyWithContext: Float = env("SANDALPHON_TINY_CTX") ?? 0.95
@@ -349,6 +353,20 @@ public final class Engine {
                Engine.alwaysNamed.contains(ctx.prev ?? "") || lexicon.conv2[Lexicon.key(p, i)] != nil
                 || lexicon.logP[Int(i)] < -13.5 {
                 return differing(CasePattern.capitalized.apply(to: lower), from: typed)
+            }
+            // A word the dictionary knows but people hardly ever say ("kep", "tot"), one small slip away from a
+            // word that is vastly more likely here ("keep", "to"), is taken for that slip.
+            if rareWordRatio > 0, pattern != .capitalized, t.count >= 2, user.count(lower) == 0,
+               lexicon.convUni[Int(i)] < rareWordSeen {
+                let list = corrections(lower: lower, t: t, ctx: ctx)
+                cands = list
+                if let best = list.first, best.cost <= rareWordCost, !best.key.contains(" "),
+                   !Engine.neverSubstitute.contains(best.key), let bi = lexicon.index[best.key],
+                   lexicon.logP[Int(bi)] > rareWordCommon,
+                   probability(best.key, bi, ctx) >= rareWordRatio * probability(lower, i, ctx),
+                   list.count < 2 || best.score - list[1].score >= margin {
+                    return differing(pattern.apply(to: best.display), from: typed)
+                }
             }
             return nil
         }
