@@ -82,7 +82,7 @@ final class AppState: ObservableObject {
     init(preview: Bool = false) {
         defaults.register(defaults: ["enabled": true, "autocorrect": true, "suggestMode": SuggestMode.onDemand.rawValue, "predictions": true,
                                      "tabAccepts": true, "capitalizeSentences": true, "capitalizeNames": true, "grammar": true,
-                                     "doubleSpacePeriod": true, "retro": true])
+                                     "doubleSpacePeriod": true, "retro": true, "shimmer": true])
         settings.enabled = defaults.bool(forKey: "enabled")
         settings.autocorrect = defaults.bool(forKey: "autocorrect")
         settings.mode = SuggestMode(rawValue: defaults.integer(forKey: "suggestMode")) ?? .onDemand
@@ -93,6 +93,7 @@ final class AppState: ObservableObject {
         settings.grammar = defaults.bool(forKey: "grammar")
         settings.doubleSpacePeriod = defaults.bool(forKey: "doubleSpacePeriod")
         settings.retro = defaults.bool(forKey: "retro")
+        settings.shimmer = defaults.bool(forKey: "shimmer")
         if let list = defaults.stringArray(forKey: "excluded") { settings.excluded = Set(list) }
         automaticUpdates = updater?.updater.automaticallyChecksForUpdates ?? false
         if !preview { refresh() }
@@ -148,6 +149,7 @@ final class AppState: ObservableObject {
         defaults.set(settings.grammar, forKey: "grammar")
         defaults.set(settings.doubleSpacePeriod, forKey: "doubleSpacePeriod")
         defaults.set(settings.retro, forKey: "retro")
+        defaults.set(settings.shimmer, forKey: "shimmer")
         defaults.set(Array(settings.excluded), forKey: "excluded")
         pushSettings()
     }
