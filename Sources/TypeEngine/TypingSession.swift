@@ -145,6 +145,10 @@ public final class TypingSession {
     public func kind(of ch: Character) -> KeyKind {
         if ch.isLetter { return .word }
         if ch == "'" || ch == "\u{2019}" { return word.isEmpty ? .other : .word }
+        // The semicolon sits next to the apostrophe and is often hit in its place ("don;t", "i;m"). After a
+        // word that can take an apostrophe it is held as part of the word until the word is finished.
+        if ch == ";", autocorrectEnabled, !word.isEmpty, !word.contains(";"), !word.contains("'"),
+           engine.startsContraction(word) { return .word }
         if ch == " " || ch.isNewline || ch == "\t" { return .delimiter }
         if TypingSession.closers.contains(ch) { return word.isEmpty && ch == "\"" ? .other : .delimiter }
         return .other
@@ -294,7 +298,17 @@ public final class TypingSession {
             var final = word
             if autocorrectEnabled {
                 // Spelling: normally already worked out while the word was being typed.
-                if let fix = analysed ? pendingFix : engine.autocorrection(for: word, context: context) { final = fix }
+                if word.contains(";") {
+                    // "don;t" is "don't" if that is a word; anything else ("i;" before a space) stays as typed.
+                    let mended = word.replacingOccurrences(of: ";", with: "'")
+                    if !word.hasSuffix(";"), engine.lexicon.contains(normalize(mended)) {
+                        final = engine.autocorrection(for: mended, context: context) ?? mended
+                    } else if word.hasSuffix(";") {
+                        // A real semicolon after all: the word before it is treated as any other word.
+                        let stem = String(word.dropLast())
+                        final = (engine.autocorrection(for: stem, context: context) ?? stem) + ";"
+                    }
+                } else if let fix = analysed ? pendingFix : engine.autocorrection(for: word, context: context) { final = fix }
                 // Capital at the start of a sentence.
                 if capitalizeSentences, context == [Lexicon.startToken], !(atFieldStart && !capitalizeFieldStart),
                    let first = final.first, first.isLowercase, final.dropFirst().allSatisfy({ !$0.isUppercase }) {

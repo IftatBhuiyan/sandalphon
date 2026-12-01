@@ -269,6 +269,16 @@ final class TypingTests: XCTestCase {
         XCTAssertEqual(full("i am here  come and see "), "I am here. Come and see ")
     }
 
+    func testSemicolonForApostrophe() {
+        XCTAssertEqual(type("i;m sure they don;t know it;s here "), "I'm sure they don't know it's here ")
+        XCTAssertEqual(type("we couldn;t and i;ll wait "), "we couldn't and I'll wait ")
+        // A real semicolon is left alone, with or without a space after it.
+        XCTAssertEqual(type("we tried; it failed "), "we tried; it failed ")
+        XCTAssertEqual(type("do it; then rest "), "do it; then rest ")
+        XCTAssertEqual(type("stop it;then go "), "stop it;then go ")
+        XCTAssertEqual(type("so did i; then we left "), "so did I; then we left ")
+    }
+
     func testLeavesGoodTextAlone() {
         let text = "The quick brown fox jumps over the lazy dog. I think we should meet at noon, it's fine. "
         XCTAssertEqual(type(text), text)
