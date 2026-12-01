@@ -16,6 +16,15 @@ while :; do
   dir="$(dirname "$dir")"
 done
 [[ "$OUT" -ef "$HOME" ]] && { echo "refusing to replace your home folder" >&2; exit 2; }
+# Only an empty folder or a previous build of this demo (it has a manifest naming an engine) is replaced.
+# An earlier build is known by its manifest naming an engine file of ours that is really there.
+if [[ -n "$(ls -A "$OUT")" ]]; then
+  PREVIOUS=""
+  [[ -r "$OUT/manifest.json" ]] && PREVIOUS="$(sed -nE 's/.*"engine": *"(engine-[0-9a-f]{10}\.wasm\.gz)".*/\1/p' "$OUT/manifest.json" | head -1)"
+  if [[ -z "$PREVIOUS" || ! -f "$OUT/$PREVIOUS" || ! -f "$OUT/worker.js" ]]; then
+    echo "refusing to replace $OUT: it is not empty and not an earlier build of the demo" >&2; exit 2
+  fi
+fi
 SWIFT_VERSION=6.4.3
 TOOLCHAIN="$HOME/Library/Developer/Toolchains/swift-$SWIFT_VERSION-RELEASE.xctoolchain/usr/bin"
 SDK="swift-$SWIFT_VERSION-RELEASE_wasm"
@@ -32,7 +41,9 @@ WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
 wasm-opt -Oz --strip-debug --strip-producers --enable-bulk-memory --enable-sign-ext --enable-mutable-globals \
   --enable-nontrapping-float-to-int .build-wasm/release/sandalphon-web.wasm -o "$WORK/engine.wasm"
 
-rm -rf "$OUT"; mkdir -p "$OUT/data" "$OUT/wasi"
+# Everything is built in a staging folder and swapped in at the end, so a failure part-way leaves the previous
+# build as it was.
+FINAL="$OUT"; OUT="$WORK/out"; mkdir -p "$OUT/data" "$OUT/wasi"
 COMMIT="$(git rev-parse --short HEAD)"
 [[ -z "$(git status --porcelain)" ]] || COMMIT="$COMMIT+local changes"
 ENGINE="engine-$(shasum -a 256 "$WORK/engine.wasm" | cut -c1-10).wasm.gz"   # new name when it changes
@@ -53,5 +64,8 @@ out, engine, commit, names = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
 data = [{"name": n, "bytes": os.path.getsize(f"{out}/data/{n}.gz")} for n in names]
 total = os.path.getsize(f"{out}/{engine}") + sum(d["bytes"] for d in data)
 json.dump({"engine": engine, "commit": commit, "bytes": total, "data": data}, open(f"{out}/manifest.json", "w"), indent=1)
-print(f"web demo in {out}: {total / 1e6:.1f} MB to download (engine {commit})")
+print(f"web demo: {total / 1e6:.1f} MB to download (engine {commit})")
 PY
+rm -rf "$FINAL"
+mv "$OUT" "$FINAL"
+echo "written to $FINAL"

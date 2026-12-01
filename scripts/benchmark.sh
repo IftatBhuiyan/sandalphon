@@ -29,7 +29,7 @@ echo "first names, lowercase: $($EVAL Data --unknown "$CACHE/names_lower.txt" "$
 echo "rare dictionary words:  $($EVAL Data --unknown "$CACHE/rare.txt" "$@" | tail -n +2)"
 if [[ -n "${SANDALPHON_HELDOUT:-}" ]]; then
   echo "== Typing without looking: random slips in held-out sentences, through a whole session =="
-  $EVAL Data --blind "$SANDALPHON_HELDOUT" | tail -5
+  $EVAL Data --blind "$SANDALPHON_HELDOUT" | tail -n +3
   echo "== Engine work per keystroke over a whole typing session (held-out sentences) =="
   $EVAL Data --session-speed "$SANDALPHON_HELDOUT" | tail -2
   echo "== Going back to fix earlier words (held-out sentences) =="
