@@ -18,6 +18,7 @@ DMG="build/Sandalphon-$VERSION.dmg"
 PUSH_URLS="$(git remote get-url --push --all origin)" || { echo "this checkout has no origin remote" >&2; exit 1; }
 [[ -n "$PUSH_URLS" ]] || { echo "origin has no push URL" >&2; exit 1; }
 while read -r url; do
+  [[ "$url" =~ ^(git@github\.com:|https://github\.com/|ssh://git@github\.com/) ]] || { echo "origin pushes to $url, which is not GitHub" >&2; exit 1; }
   name="$(echo "$url" | sed -E 's#^(git@github\.com:|https://github\.com/|ssh://git@github\.com/)##; s#\.git$##' | tr 'A-Z' 'a-z')"
   [[ "$name" == "$(echo "$REPO" | tr 'A-Z' 'a-z')" ]] || { echo "origin pushes to $url but the release would go to $REPO" >&2; exit 1; }
 done <<< "$PUSH_URLS"
