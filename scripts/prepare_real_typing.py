@@ -105,15 +105,22 @@ with zipfile.ZipFile(src) as z, open(os.path.join(out_dir, "first.tsv"), "w") as
                 f_first.write(" ".join(want) + "\t" + " ".join(first) + "\n")
 print(f"participants {n_part}, sentences {n_sent}")
 
+# Many typists were given the same sentence, so the split is by sentence: no sentence is in both halves.
 random.seed(7)
-lines = [l for l in open(os.path.join(out_dir, "final.tsv")).read().split("\n") if l]
-random.shuffle(lines)
-half = len(lines) // 2
-for name, part in (("dev", lines[:half]), ("test", lines[half:])):
+by_prompt = collections.defaultdict(list)
+for l in open(os.path.join(out_dir, "final.tsv")):
+    l = l.rstrip("\n")
+    if l: by_prompt[l.split("\t")[0].lower()].append(l)
+prompts = sorted(by_prompt)
+random.shuffle(prompts)
+half = len(prompts) // 2
+for name, chosen in (("dev", prompts[:half]), ("test", prompts[half:])):
     wrong, right = [], []
-    for l in part:
-        a, b = l.split("\t")
-        (wrong if a.lower() != b.lower() else right).append(l)
+    for prompt in chosen:
+        for l in by_prompt[prompt]:
+            a, b = l.split("\t")
+            (wrong if a.lower() != b.lower() else right).append(l)
+    random.shuffle(wrong); random.shuffle(right)
     with open(os.path.join(out_dir, f"bench-{name}.tsv"), "w") as f:
         f.write("\n".join(wrong[:40000] + right[:40000]) + "\n")
-    print(f"{name}: {len(wrong)} sentences with a mistake, {len(right)} without; wrote bench-{name}.tsv")
+    print(f"{name}: {len(chosen)} different sentences; {len(wrong)} typed with a mistake, {len(right)} without; wrote bench-{name}.tsv")
