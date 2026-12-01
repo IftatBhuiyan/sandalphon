@@ -35,6 +35,7 @@ tri.sort()
 if words:
     scale = words / sum(c for _, c in vocab[1:])
     vocab = [[w, round(c * scale)] for w, c in vocab]
+    while vocab[-1][1] == 0: vocab.pop()  # too rare to count on the new scale; none is in a kept pair or triple
     bi = [(a, -max(1, round(-c * scale)), b) for a, c, b in bi]
     tri = [(a, b, -max(1, round(-n * scale)), c) for a, b, n, c in tri]
 with open(os.path.join(out, "conv_vocab.txt"), "w") as f:
