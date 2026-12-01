@@ -20,18 +20,20 @@ enum ShortcutStore {
         return (try? JSONDecoder().decode([Shortcut].self, from: data)) ?? []
     }
 
-    static func save(_ list: [Shortcut]) {
+    /// Writes the list (or removes the file when it is empty). False if the disk refused.
+    @discardableResult
+    static func save(_ list: [Shortcut]) -> Bool {
         let fm = FileManager.default
         if list.isEmpty {
-            try? fm.removeItem(at: url)
-            return
+            if !fm.fileExists(atPath: url.path) { return true }
+            return (try? fm.removeItem(at: url)) != nil
         }
         try? fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        guard let data = try? encoder.encode(list) else { return }
-        try? data.write(to: url, options: [.atomic])
+        guard let data = try? encoder.encode(list), (try? data.write(to: url, options: [.atomic])) != nil else { return false }
         try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        return true
     }
 
     /// Why `key` cannot be used, or nil if it can. `others` are the keys already taken.
