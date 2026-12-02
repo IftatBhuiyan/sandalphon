@@ -78,6 +78,11 @@ public final class Engine {
     /// under the stricter conditions in `decide`. Set SANDALPHON_SEVERAL_SLIPS=0 for the old behaviour.
     var severalSlips: Float = env("SANDALPHON_SEVERAL_SLIPS") ?? 1.9
     var severalSlipsPerLetter: Float = 0.2
+    /// Four to seven letters with two slips at once ("wokrrd"), under the same stricter conditions.
+    var midSlips: Float = env("SANDALPHON_MID_SLIPS") ?? 1.2
+    var midSlipsFrom: Int = 5
+    var midSlipsMargin: Float = 2
+    var midSlipsCommon: Float = -13.5
     /// Two or three letters that are not a word: how far the fix may be when the word before supports it, how
     /// often that pair must have been seen, and how common the fix must be. SANDALPHON_TINY_CTX=0 switches it off.
     var tinyWithContext: Float = env("SANDALPHON_TINY_CTX") ?? 0.95
@@ -373,8 +378,9 @@ public final class Engine {
         // at all: a rare but real word ("abiogenesis") is made of ordinary letter runs, a slip is not.
         // (The search itself stops at `KeyboardModel.maxCost`; looking further cost a quarter more time per
         // word for no measurable gain.)
-        let limit = t.count >= 8 && severalSlips > 0
+        var limit = t.count >= 8 && severalSlips > 0
             ? max(usual, severalSlips + severalSlipsPerLetter * Float(t.count - 8)) : usual
+        if t.count >= midSlipsFrom, t.count <= 7, midSlips > usual { limit = midSlips }
         if t.count <= 3, best.cost > limit {
             // Two or three letters that are not a word ("te", "yu", "wrk"). On their own they could be anything,
             // an abbreviation as easily as a slip. They are fixed only when the word before points to one very
@@ -384,9 +390,10 @@ public final class Engine {
                   lexicon.logP[Int(bi)] > tinyCommon,
                   let seen = lexicon.conv2[Lexicon.key(b, bi)], seen >= tinyPair else { return nil }
         } else if best.cost > limit { return nil }
-        if best.cost > usual, t.count >= 8 {
-            if list.count > 1, best.score - list[1].score < margin * 2 { return nil }
+        if best.cost > usual, t.count >= 4 {
+            if list.count > 1, best.score - list[1].score < margin * (t.count >= 8 ? 2 : midSlipsMargin) { return nil }
             if lexicon.oddTrigrams(t) == 0 { return nil }
+            if t.count < 8, let bi = lexicon.index[best.key], lexicon.logP[Int(bi)] < midSlipsCommon { return nil }
         }
         if !best.key.contains(" "), let bi = lexicon.index[best.key], lexicon.logP[Int(bi)] < rareLimit, best.cost > 0.6 {
             return nil

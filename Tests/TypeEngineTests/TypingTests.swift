@@ -386,4 +386,17 @@ final class TypingTests: XCTestCase {
         print(String(format: "analyze: %.3f ms per keystroke", ms))
         XCTAssertLessThan(ms, 3)
     }
+
+    func testEverydaySlips() {
+        let s = session()
+        // Two slips in a middling word, when nothing else is close and the letters as typed could not be a word.
+        XCTAssertEqual(s.simulate(typing: "it needs to be wokrrd on "), "It needs to be worked on ")
+        XCTAssertEqual(s.simulate(typing: "need an upgrafr soon "), "Need an upgrade soon ")
+        // A letter typed too early, before its place.
+        XCTAssertEqual(s.simulate(typing: "what to show ihim "), "What to show him ")
+        XCTAssertEqual(s.simulate(typing: "looks, bht ethe words "), "Looks, but the words ")
+        // Real words that only look like such slips stay.
+        XCTAssertEqual(s.simulate(typing: "he said ethel was "), "He said Ethel was ")
+    }
+
 }
