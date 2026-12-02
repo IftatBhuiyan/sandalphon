@@ -33,6 +33,16 @@ errors on the first letter cost more.
 - *Short slips.* A non-word of two or three letters beyond the usual limit is fixed only when the previous
   word (not the start of a sentence) has been seen at least 100 times with the candidate, and the candidate is
   a very common word.
+- *Rhythm.* A key can come with its gap: the time since the key before it went down, as a ratio to the typist's
+  usual gap. When a letter is meant but not struck, the time for it is spent anyway, so the gap across the
+  hole is long: at twice the usual gap a missing letter is about five times as likely as at the usual pace
+  (`Data/rhythm.txt`, measured on real typing). `Rhythm` turns those ratios into an amount taken off the cost of
+  a letter missing at exactly that place, never more than 0.45 and nothing at all at the usual pace or faster.
+  The trie walk does not see timing: it finds what it finds without it, and afterwards `weigh` costs again
+  only the candidates longer than what was typed, and only for a word that had a pause in it. The pause counts
+  three times as much in words of five letters or more, and again when the look-back pass asks whether a real
+  word was meant to be a longer one. A missing apostrophe, and the contraction ending left off with it, are
+  habits and get nothing. With no gaps given, or without the table, every result is exactly what it was.
 - `reconsider` re-scores a finished word with the words on both sides of it, for the look-back pass.
 - `pairFix` handles slips that only show with two words side by side (*could of*, *a apple*, *the the*).
 
@@ -81,6 +91,13 @@ followed by exactly the text typed after it, and `ShimmerOverlay` sweeps light t
 shapes in a click-through panel, using the app's font when it reports one and the system font otherwise. It
 appears only where the app reports usable text positions, and is cancelled by a click, an app switch or a key
 that moves the caret.
+
+**Rhythm.** Each key event carries a timestamp. `KeyRhythm` (in the engine, so it can be tested) keeps the last
+fifty gaps between character keys and gives each new gap as a ratio to their median; the session gets only
+that ratio. Nothing is known until eight gaps have been seen; a gap over two seconds is a stop to think and is
+left out; Backspace, shortcuts and repeating keys break the chain; a move of the caret starts it afresh. The
+ratios of the words still open to a look-back fix stay in memory with them, and no time or ratio is ever
+written to disk or to the debug log.
 
 **`KeyTranslator`** converts key code plus modifiers into a character with the current keyboard layout, because
 the string carried by a key event does not always reflect its own modifier flags.

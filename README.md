@@ -76,7 +76,8 @@ It needs macOS 14 or later and runs on Apple silicon and Intel. Updates arrive i
 Sandalphon sees every key you press, so this matters more than any feature:
 
 - Everything runs on your Mac. What you type never leaves the machine, and no record of your typing is kept:
-  no transcript and no keystroke log.
+  no transcript and no keystroke log. How quickly one key followed another is used as it happens (a pause is a
+  sign of a missing letter) and never saved.
 - To fit corrections to how you write, it keeps one file of: words and short phrases (up to three words) you
   have used more than once; words or phrases whose correction you undid, so they are left alone; and the names
   from your Mac account, so they are never "corrected". Something typed only once is not saved. The file is

@@ -38,7 +38,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/Data" "$APP/Contents/Frameworks"
 cp "$BIN" "$APP/Contents/MacOS/Sandalphon"
 cp Data/unigrams.txt Data/bigrams.txt Data/wordlist.txt Data/extra.txt Data/modern.txt Data/display.txt Data/misspellings.txt Data/misspellings_wikipedia.txt \
-   Data/phrases.txt Data/conv_vocab.txt Data/conv2.bin Data/conv3.bin "$APP/Contents/Resources/Data/"
+   Data/phrases.txt Data/conv_vocab.txt Data/conv2.bin Data/conv3.bin Data/rhythm.txt "$APP/Contents/Resources/Data/"
 # App icon. The layered paper icon (light and dark) is compiled from the Icon Composer file when the toolchain
 # can do it (Xcode 26 or later); otherwise the flat icon is used.
 cp Resources/Sandalphon.icns "$APP/Contents/Resources/Sandalphon.icns"

@@ -83,6 +83,22 @@ public final class Engine {
     var tinyWithContext: Float = env("SANDALPHON_TINY_CTX") ?? 0.95
     var tinyPair: Float = 100
     var tinyCommon: Float = -9
+    /// What the rhythm of typing says about a missing letter (Data/rhythm.txt); nil when the file is not there
+    /// or SANDALPHON_RHYTHM=0, and then nothing below depends on timing at all.
+    private(set) var rhythm: Rhythm?
+    /// Whether gaps passed along with a word are used.
+    public var usesRhythm: Bool { rhythm != nil }
+    /// Whether the gap before the key that ended a word says enough for the word to be judged again with it.
+    public func rhythmTells(_ gap: Float) -> Bool { rhythm?.tells(gap) ?? false }
+    // Working room for `weigh`, kept so that it allocates nothing: the pauses of one word, and a table of costs.
+    private var pauses = [Float](repeating: 0, count: 32)
+    private var scratch = [Float](repeating: 0, count: 32 * 32)
+    /// How much more a pause counts in a word of five letters or more, where there are few other words it could
+    /// be, and again when the look-back pass asks whether a real word was meant to be a longer one ("though" for
+    /// "thought"). Both were set on development sentences kept apart from those the table was learned from;
+    /// whatever they are, a pause never takes more than 0.45 off.
+    var rhythmLong: Float = env("SANDALPHON_RHYTHM_LONG") ?? 3
+    var rhythmKnown: Float = env("SANDALPHON_RHYTHM_KNOWN") ?? 3
     /// Pseudo-count that keeps rarely seen previous words from producing overconfident bigram estimates.
     private let bigramPrior: Float = 5e7
     private let probFloor: Float = 1e-12
@@ -128,6 +144,10 @@ public final class Engine {
         if let v = ProcessInfo.processInfo.environment["SANDALPHON_MARGIN"].flatMap(Float.init) { margin = v }
         if let v = ProcessInfo.processInfo.environment["SANDALPHON_SHORT"].flatMap(Float.init) { shortFactor = v }
         if let v = ProcessInfo.processInfo.environment["SANDALPHON_RARE"].flatMap(Float.init) { rareLimit = v }
+        if env("SANDALPHON_RHYTHM") != 0,
+           let table = try? String(contentsOf: dataDirectory.appendingPathComponent("rhythm.txt"), encoding: .utf8) {
+            rhythm = Rhythm(table: table, nats: alpha)
+        }
     }
 
     // MARK: - Language model
@@ -220,7 +240,11 @@ public final class Engine {
 
     /// Walks the trie computing a weighted Damerau-Levenshtein distance between each vocabulary word
     /// (what was meant) and `t` (what was typed). In prefix mode, matches trie prefixes instead of whole words.
-    private func fuzzy(_ t: [UInt8], maxCost: Float, prefixMode: Bool) -> [Match] {
+    ///
+    /// `gaps` is the rhythm the word was typed with (see `TypingSession.character(_:gap:)`): one gap per typed
+    /// character and, optionally, one more for the key that ended the word. Without it, or without the table,
+    /// every cost is exactly what `KeyboardModel` says. `known` is set when the typed word is itself a word.
+    private func fuzzy(_ t: [UInt8], maxCost: Float, prefixMode: Bool, gaps: [Float]? = nil, known: Bool = false) -> [Match] {
         let n = t.count
         guard n > 0 else { return [] }
         let lex = lexicon
@@ -283,16 +307,72 @@ public final class Engine {
             visit(child, 1, 255, 0)
             child = tNext[Int(child)]
         }
+        if !prefixMode, let gaps, let rhythm, gaps.count >= n, n < pauses.count { weigh(&out, t, extra, gaps, rhythm, known) }
         return out
+    }
+
+    /// Lets the rhythm the word was typed with have its say about the words `fuzzy` found: a pause in the typing
+    /// makes a letter missing at that very place more likely, so the words that have a letter there get cheaper.
+    ///
+    /// The search itself never sees the timing (it finds what it finds today, at today's speed); only words longer
+    /// than what was typed can have a letter the typing lacks, and only those are costed again, and only when
+    /// there was a pause to speak of.
+    private func weigh(_ matches: inout [Match], _ t: [UInt8], _ extra: [Float], _ gaps: [Float], _ rhythm: Rhythm, _ known: Bool) {
+        let n = t.count, width = n + 1
+        // What a pause takes off the cost of a letter missing just before t[j] (j == n: before the key that ended
+        // the word). The gap before the first letter follows a space and says nothing.
+        let scale = (n >= 5 ? rhythmLong : 1) * (known ? rhythmKnown : 1)
+        var any = false
+        for j in 1..<min(gaps.count, n + 1) {
+            // A missing letter costs 0.5 at the least; it is never free.
+            pauses[j] = gaps[j] > 0 ? min(scale * rhythm.pause[rhythm.band(gaps[j])], 0.45) : 0
+            if pauses[j] > 0 { any = true }
+        }
+        if gaps.count == n { pauses[n] = 0 }
+        guard any else { return }
+        let sub = keyboard.sub, transposition = KeyboardModel.transposition
+        for k in matches.indices {
+            let w = lexicon.bytes[Int(matches[k].word)], m = w.count
+            guard m > n, (m + 1) * width <= scratch.count else { continue }
+            // The same sums as in `fuzzy`, for this one word, with the pauses taken off.
+            scratch[0] = 0
+            for j in 1...n { scratch[j] = scratch[j - 1] + extra[j - 1] }
+            for d in 1...m {
+                let c = w[d - 1], parent: UInt8 = d >= 2 ? w[d - 2] : 255
+                let cur = d * width, prev = cur - width
+                let omit = keyboard.omit(c, parent: parent, pos: d - 1)
+                // A missing apostrophe is a habit, not a slip of the fingers, and so is the ending of a
+                // contraction left off with it ("didn" for "didn't"): a pause says nothing about either.
+                let paused: Float = c == apostropheCode || parent == apostropheCode ? 0 : 1
+                scratch[cur] = scratch[prev] + omit
+                for j in 1...n {
+                    let tc = t[j - 1]
+                    var s = sub[Int(c) * alphabetSize + Int(tc)]
+                    if d == 1 && j == 1 { s *= KeyboardModel.firstLetterMultiplier }
+                    var v = scratch[prev + j - 1] + s
+                    let del = scratch[prev + j] + omit - paused * pauses[j]
+                    if del < v { v = del }
+                    let ins = scratch[cur + j - 1] + extra[j - 1]
+                    if ins < v { v = ins }
+                    if d >= 2 && j >= 2 && c == t[j - 2] && parent == tc && c != parent {
+                        let tr = scratch[(d - 2) * width + j - 2] + transposition
+                        if tr < v { v = tr }
+                    }
+                    scratch[cur + j] = v
+                }
+            }
+            let cost = scratch[m * width + n]
+            if cost < matches[k].cost { matches[k] = Match(node: matches[k].node, word: matches[k].word, cost: cost) }
+        }
     }
 
     // MARK: - Corrections
 
     /// Ranked corrections for a finished word, best first. Does not include the typed word itself.
-    func corrections(lower: String, t: [UInt8], ctx: Ctx) -> [Candidate] {
+    func corrections(lower: String, t: [UInt8], ctx: Ctx, gaps: [Float]? = nil) -> [Candidate] {
         let n = t.count
         var out: [Candidate] = []
-        for m in fuzzy(t, maxCost: KeyboardModel.maxCost(length: n), prefixMode: false) {
+        for m in fuzzy(t, maxCost: KeyboardModel.maxCost(length: n), prefixMode: false, gaps: gaps) {
             let w = lexicon.words[Int(m.word)]
             if w == lower { continue }
             let score = gamma * log(probability(w, m.word, ctx)) - alpha * m.cost
@@ -329,7 +409,7 @@ public final class Engine {
     /// Decides whether `typed` should be replaced outright. `cands` receives the ranked corrections if they
     /// were computed along the way, so callers do not search twice.
     private func decide(typed: String, lower: String, t: [UInt8], pattern: CasePattern, ctx: Ctx,
-                        cands: inout [Candidate]?) -> String? {
+                        cands: inout [Candidate]?, gaps: [Float]? = nil) -> String? {
         if pattern == .mixed || pattern == .upper { return nil }
         if user.keep.contains(lower) { return nil }
         if let fixed = overrides[lower] {
@@ -361,7 +441,7 @@ public final class Engine {
         // A capitalised unknown word in the middle of a sentence is almost always a name.
         if pattern == .capitalized, let prev = ctx.prev, prev != Lexicon.startToken { return nil }
 
-        let list = corrections(lower: lower, t: t, ctx: ctx)
+        let list = corrections(lower: lower, t: t, ctx: ctx, gaps: gaps)
         cands = list
         guard let best = list.first, !Engine.neverSubstitute.contains(best.key) else { return nil }
         // Changing a word outright takes more certainty than suggesting: about one real slip for ordinary
@@ -404,12 +484,17 @@ public final class Engine {
     }
 
     /// What the typed word should be silently replaced with when the user moves on, or nil to leave it alone.
-    public func autocorrection(for typed: String, context: [String]) -> String? {
+    ///
+    /// `rhythm` is how the word was typed, when that is known: for each character the time since the key before
+    /// it went down, as a ratio to the typist's usual gap between keys (0 where unknown), and optionally one
+    /// more for the key that ended the word.
+    public func autocorrection(for typed: String, context: [String], rhythm: [Float]? = nil) -> String? {
         guard typed.count >= 1, typed.count <= 24 else { return nil }
         let lower = normalize(typed)
         guard let t = encode(lower) else { return nil }
         var cands: [Candidate]?
-        return decide(typed: typed, lower: lower, t: t, pattern: CasePattern(typed), ctx: makeContext(context), cands: &cands)
+        return decide(typed: typed, lower: lower, t: t, pattern: CasePattern(typed), ctx: makeContext(context), cands: &cands,
+                      gaps: rhythm)
     }
 
     static let titles: Set<String> = ["mr", "mrs", "ms", "dr", "miss", "professor", "prof", "sir", "captain", "judge"]
@@ -508,14 +593,14 @@ public final class Engine {
     }
 
     /// Everything about the word under the caret in one pass.
-    public func analyze(typed: String, context: [String], limit: Int = 3, eager: Bool = false) -> Analysis {
+    public func analyze(typed: String, context: [String], limit: Int = 3, eager: Bool = false, rhythm: [Float]? = nil) -> Analysis {
         guard typed.count >= 1, typed.count <= 24 else { return Analysis(suggestions: [], autocorrection: nil) }
         let lower = normalize(typed)
         guard let t = encode(lower) else { return Analysis(suggestions: [], autocorrection: nil) }
         let pattern = CasePattern(typed)
         let ctx = makeContext(context)
         var cands: [Candidate]?
-        let auto = decide(typed: typed, lower: lower, t: t, pattern: pattern, ctx: ctx, cands: &cands)
+        let auto = decide(typed: typed, lower: lower, t: t, pattern: pattern, ctx: ctx, cands: &cands, gaps: rhythm)
         guard typed.count >= 2, pattern != .mixed else {
             return Analysis(suggestions: auto.map { [Suggestion(text: $0, isAutocorrect: true)] } ?? [], autocorrection: auto)
         }
@@ -547,7 +632,7 @@ public final class Engine {
         }
         comps.prefix(6).forEach(add)
         if (!known || eager) && overrides[lower] == nil {
-            (cands ?? corrections(lower: lower, t: t, ctx: ctx)).filter { !$0.key.contains(" ") }.prefix(4).forEach(add)
+            (cands ?? corrections(lower: lower, t: t, ctx: ctx, gaps: rhythm)).filter { !$0.key.contains(" ") }.prefix(4).forEach(add)
             if comps.isEmpty { fuzzyCompletions(t: t, ctx: ctx).prefix(4).forEach(add) }
         }
         let everything = pool.values.sorted { $0.score > $1.score }
@@ -753,7 +838,7 @@ public final class Engine {
         return CasePattern(current).apply(to: lexicon.displayForm(best.word))
     }
 
-    public func reconsider(typed: String, current: String, left: [String], right: [String]) -> String? {
+    public func reconsider(typed: String, current: String, left: [String], right: [String], rhythm: [Float]? = nil) -> String? {
         let lowerTyped = normalize(typed), lowerCurrent = normalize(current)
         guard let r1 = right.first, let r1i = lexicon.index[r1], typed.count >= 2, typed.count <= 24,
               let t = encode(lowerTyped), !user.keep.contains(lowerTyped), !user.keep.contains(lowerCurrent),
@@ -786,7 +871,7 @@ public final class Engine {
         // A two-letter word that is a word ("ai", "ok") is only ever swapped for a very near one, as before the
         // search for two-letter slips was widened.
         let reach: Float = t.count == 2 && typedKnown ? 0.6 : KeyboardModel.maxCost(length: t.count)
-        for m in fuzzy(t, maxCost: reach, prefixMode: false) {
+        for m in fuzzy(t, maxCost: reach, prefixMode: false, gaps: rhythm, known: typedKnown && lowerCurrent == lowerTyped) {
             costs[m.word] = min(costs[m.word] ?? .infinity, m.cost)
         }
         let currentIndex = lexicon.index[lowerCurrent]

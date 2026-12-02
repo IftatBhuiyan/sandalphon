@@ -6,6 +6,14 @@ All notable changes to Sandalphon are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+- The rhythm of typing is used as evidence. A pause in a word is where a missing letter most likely belongs, so
+  *shoked* typed with a pause before the *k* becomes *shocked* and not *showed*. On real typing with timing it
+  fixes 49.8% of mistakes instead of 48.7%, with fewer wrong changes and no more correct words changed. Only how
+  long each gap was against your usual one is looked at, in memory, and nothing about timing is saved.
+  The numbers behind it come from the 136M Keystrokes dataset (Dhakal, Feit, Kristensson and Oulasvirta, CHI
+  2018), used with the authors' permission.
+
 ### Changed
 - The Privacy page in Settings says exactly what the learned-words file holds (including undone corrections
   and the names from your Mac account) and that updates are downloaded as well as checked.

@@ -62,9 +62,17 @@ func aligned(_ meant: [String], _ out: [String]) -> [String?] {
     return result
 }
 
-if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
+let realTimed = args.firstIndex(of: "--real-timed")
+if let i = args.firstIndex(of: "--real") ?? realTimed, i + 1 < args.count {
     // Real typing: lines of "what was meant<TAB>what was typed", word for word, from real people. Each line is
     // typed through a whole session (corrections and look-back) and compared with what was meant.
+    //
+    // --real-timed takes the output of scripts/extract_typing_rhythm.py, which also has the time between keys,
+    // and passes each key's gap along as a ratio to the typist's median gap in that sentence. With --no-timing
+    // the gaps are dropped and the result is that of --real on the same lines. With --running-median the ratio
+    // is worked out by `KeyRhythm` from the times alone, as the app does: against the median of the gaps so far,
+    // which is all a live keyboard can know.
+    let useTiming = realTimed != nil && !args.contains("--no-timing"), runningMedian = args.contains("--running-median")
     let text = (try? String(contentsOfFile: args[i + 1], encoding: .utf8)) ?? ""
     let limit = args.firstIndex(of: "--limit").flatMap { Int(args[$0 + 1]) } ?? .max
     let shared = try Engine(lexicon: engine.lexicon, dataDirectory: dataDir)
@@ -101,11 +109,31 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
         byLength[bucket(a), default: [0, 0, 0]][column] += 1
         byForm[engine.isKnown(b) ? "what was typed is a word" : "what was typed is not a word", default: [0, 0, 0]][column] += 1
     }
+    // --dump FILE writes one line per mistake and per damaged word (for looking at what is left; it holds
+    // words from the dataset, so it stays out of the repository).
+    var dump = ""
+    let dumpPath = args.firstIndex(of: "--dump").map { args[$0 + 1] }
+    let sentences = text.split(whereSeparator: \.isNewline).prefix(limit)
+    // The gaps are read before the clock starts, so the time per key is the engine's and not the file's. One gap
+    // (ms) for every key: those of each word's letters, then the one before the key that ended it.
+    var timings: [[Float]] = []
+    if useTiming {
+        timings = sentences.map { line in
+            let halves = line.split(separator: "\t")
+            guard halves.count == 6 else { return [] }
+            var gaps: [Float] = []
+            for (w, group) in zip(halves[1].split(separator: " "), halves[3].split(separator: " ")) {
+                let ms = group.split(separator: ",").map { Float($0) ?? -1 }
+                for k in 0...w.count { gaps.append(k < ms.count ? ms[k] : -1) }
+            }
+            return gaps
+        }
+    }
     let started = Date()
     var keysTyped = 0
-    for line in text.split(whereSeparator: \.isNewline).prefix(limit) {
+    for (lineNumber, line) in sentences.enumerated() {
         let halves = line.split(separator: "\t")
-        guard halves.count == 2 else { continue }
+        guard halves.count == (realTimed == nil ? 2 : 6) else { continue }
         // Capitals are typed as they were, and compared without case.
         let words = halves[0].lowercased().split(separator: " ").map(String.init)
         let typedCased = halves[1].split(separator: " ").map(String.init), typed = typedCased.map { $0.lowercased() }
@@ -116,7 +144,20 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
         session.suggestionsEnabled = false
         let keys = typedCased.joined(separator: " ") + " "
         keysTyped += keys.count
-        let produced = session.simulate(typing: keys).lowercased().split(separator: " ").map(String.init)
+        var result = ""
+        if useTiming {
+            let gaps = timings[lineNumber], median = Float(halves[2]) ?? 0
+            var live = KeyRhythm(), clock = 0.0
+            session.seed(textBeforeCaret: "")
+            for (ch, ms) in zip(keys, gaps) {
+                var gap: Float = ms >= 0 && median > 0 ? max(ms / median, 0.01) : 0
+                if runningMedian {
+                    if ms >= 0 { clock += Double(ms) / 1000; gap = live.key(at: clock) } else { live.interrupt(); gap = 0 }
+                }
+                session.type(ch, into: &result, gap: gap)
+            }
+        } else { result = session.simulate(typing: keys) }
+        let produced = result.lowercased().split(separator: " ").map(String.init)
         if produced.count != words.count { uneven += 1 }
         let out = aligned(words, produced)
         let hadSlip = words != typed
@@ -128,6 +169,14 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
             harms["(a word was added or split)", default: 0] += produced.count - words.count
         }
         for k in words.indices {
+            if dumpPath != nil, words[k] != typed[k] || out[k] != words[k] {
+                let state = words[k] == typed[k] ? "damaged" : out[k] == words[k] ? "fixed" : out[k] == typed[k] ? "left" : "wrong"
+                let gapsOfWord = halves.count == 6 ? String(halves[3].split(separator: " ")[k]) : ""
+                dump += [state, words[k] == typed[k] ? "-" : kind(words[k], typed[k]), engine.isKnown(typed[k]) ? "word" : "nonword", words[k], typed[k],
+                         out[k] ?? "(gone)", gapsOfWord, String(halves.count == 6 ? halves[2] : ""),
+                         k > 0 ? words[k - 1] : "^", k + 1 < words.count ? words[k + 1] : "$",
+                         engine.explain(typed[k], context: Array((["<s>"] + words[..<k]).suffix(2))).prefix(3).joined(separator: " | ")].joined(separator: "\t") + "\n"
+            }
             // Names and other words the engine capitalises are compared without case; apostrophes it adds count as right.
             if words[k] != typed[k] {
                 count(words[k], typed[k], 0)
@@ -147,6 +196,7 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
         if hadSlip { if right { perfect += 1 } } else if right { cleanKept += 1 }
     }
     let seconds = Date().timeIntervalSince(started)
+    if let dumpPath { try? dump.write(toFile: dumpPath, atomically: true, encoding: .utf8) }
     func show(_ title: String, _ table: [String: [Int]]) {
         print(title)
         for (key, b) in table.sorted(by: { $0.value[0] > $1.value[0] }) {

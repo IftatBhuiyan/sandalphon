@@ -25,7 +25,23 @@ public struct Edit: Equatable {
 public final class TypingSession {
     public let engine: Engine
 
-    public private(set) var word = ""
+    public private(set) var word = "" {
+        didSet {
+            // One gap for every character of the word, whatever changed it.
+            if gaps.count > word.count { gaps.removeLast(gaps.count - word.count) }
+            while gaps.count < word.count { gaps.append(0) }
+        }
+    }
+    /// The rhythm of the word in progress: for each character, the time since the key before it went down as a
+    /// ratio to the typist's usual gap, or 0 where that is not known. Kept only until the word has been judged.
+    private var gaps: [Float] = []
+    private var timed = 0
+    /// The gaps of the word in progress (with the gap before the key that ended it, when there is one), or nil
+    /// when no timing came with it, which leaves every decision exactly as it is without timing.
+    private func rhythm(ending gap: Float = 0) -> [Float]? {
+        guard timed > 0 || gap > 0, engine.usesRhythm else { return nil }
+        return gap > 0 ? gaps + [gap] : gaps
+    }
     public private(set) var context: [String] = []
     public private(set) var suggestions: [Suggestion] = []
     /// True when we no longer know what is before the caret and should re-read it before the next key.
@@ -119,6 +135,8 @@ public final class TypingSession {
         var text: String
         let typed: String
         let left: [String]
+        /// The gaps the word was typed with, then the gap before the key that ended it; nil without timing.
+        var rhythm: [Float]? = nil
         var looks = 0
     }
     private var doc = ""
@@ -159,6 +177,7 @@ public final class TypingSession {
     /// Caret moved, focus changed, or a shortcut ran: forget everything.
     public func reset() {
         word = ""
+        timed = 0
         extraSpaceDropped = false
         context = []
         suggestions = []
@@ -225,7 +244,9 @@ public final class TypingSession {
     }
 
     /// A letter or in-word apostrophe (`.word`), or any other non-delimiter character (`.other`).
-    public func character(_ ch: Character) {
+    /// `gap` is the time since the key before this one went down, as a ratio to the typist's usual gap between
+    /// keys (see `Rhythm`); leave it at 0 when it is not known.
+    public func character(_ ch: Character, gap: Float = 0) {
         lastCorrection = nil
         extraSpaceDropped = false
         if !rawTokenBroken, rawToken.count < 64 { rawToken.append(ch) }
@@ -239,8 +260,12 @@ public final class TypingSession {
                 if spaceRun != 1 { prevRaw = nil }
                 spaceRun = 0
                 wordStart = dirty ? nil : doc.count
+                timed = 0
             }
-            if !dirty { word.append(ch) } else if context == [Lexicon.startToken] { context = [] }
+            if !dirty {
+                word.append(ch)
+                if gap > 0 { gaps[gaps.count - 1] = gap; timed += 1 }
+            } else if context == [Lexicon.startToken] { context = [] }
         } else {
             semicolonStem = nil
             semicolonTail = ""
@@ -257,7 +282,8 @@ public final class TypingSession {
     }
 
     /// Space, newline or closing punctuation. A non-nil result must be applied instead of the key itself.
-    public func delimiter(_ ch: Character) -> Edit? {
+    /// `gap` is as for `character(_:gap:)`.
+    public func delimiter(_ ch: Character, gap: Float = 0) -> Edit? {
         let stemBeforeSemicolon = semicolonStem, lettersAfter = semicolonTail
         semicolonStem = nil   // set again below if this delimiter is itself a semicolon
         semicolonTail = ""
@@ -332,7 +358,11 @@ public final class TypingSession {
                 // Before a semicolon, a stem that only exists with an apostrophe ("couldn", "didn") is left alone:
                 // the semicolon may be a slip for the apostrophe, settled when the next word is finished.
                 let awaitsApostrophe = ch == ";" && engine.startsContraction(word) && !engine.isKnown(normalize(word))
-                if !awaitsApostrophe, let fix = analysed ? pendingFix : engine.autocorrection(for: word, context: context) { final = fix }
+                // The gap before this key is evidence too (a pause where the last letter is missing), so with a
+                // telling one the word is judged once more.
+                let again = gap > 0 && engine.rhythmTells(gap)
+                if !awaitsApostrophe, let fix = analysed && !again ? pendingFix
+                    : engine.autocorrection(for: word, context: context, rhythm: rhythm(ending: again ? gap : 0)) { final = fix }
                 // Capital at the start of a sentence.
                 if capitalizeSentences, context == [Lexicon.startToken], !(atFieldStart && !capitalizeFieldStart),
                    let first = final.first, first.isLowercase, final.dropFirst().allSatisfy({ !$0.isUppercase }) {
@@ -371,7 +401,7 @@ public final class TypingSession {
                 doc += final
             }
             if !replacedPrevious, let start = wordStart, !final.contains(" "), start + final.count == doc.count {
-                spans.append(Span(start: start, text: final, typed: word, left: left))
+                spans.append(Span(start: start, text: final, typed: word, left: left, rhythm: rhythm(ending: gap)))
                 retroDue = true
             }
             if replacedPrevious, !context.isEmpty { context.removeLast() }
@@ -508,6 +538,7 @@ public final class TypingSession {
         lastCorrection = nil
         if !rawToken.isEmpty { rawToken.removeLast() }
         if !word.isEmpty {
+            if let last = gaps.last, last > 0 { timed -= 1 }
             word.removeLast()
             docRemove(1)
             refresh()
@@ -638,7 +669,7 @@ public final class TypingSession {
             let right = following(i)
             guard span.looks < right.count, !right.isEmpty, doc.count - (span.start + span.text.count) <= 60 else { continue }
             spans[i].looks = right.count
-            if let better = engine.reconsider(typed: span.typed, current: span.text, left: span.left, right: right),
+            if let better = engine.reconsider(typed: span.typed, current: span.text, left: span.left, right: right, rhythm: span.rhythm),
                better != span.text {
                 retroPending = (i, better)
                 retroConfirmed = false
@@ -820,10 +851,10 @@ public final class TypingSession {
             analysed = true
             if !wanted {
                 // Nothing will be shown, so only the correction is needed (the same decision analyze makes).
-                pendingFix = engine.autocorrection(for: word, context: context)
+                pendingFix = engine.autocorrection(for: word, context: context, rhythm: rhythm())
                 suggestions = []
             } else {
-                let result = engine.analyze(typed: word, context: context, eager: eager)
+                let result = engine.analyze(typed: word, context: context, eager: eager, rhythm: rhythm())
                 pendingFix = result.autocorrection
                 suggestions = autocorrectEnabled ? result.suggestions
                     : result.suggestions.map { Suggestion(text: $0.text, isAutocorrect: false) }
@@ -854,7 +885,7 @@ public final class TypingSession {
 
     /// Feeds one key to the session and applies the result to `buffer`, which holds the text before the caret.
     /// "\u{8}" is backspace and "\t" accepts the first suggestion.
-    public func type(_ ch: Character, into buffer: inout String) {
+    public func type(_ ch: Character, into buffer: inout String, gap: Float = 0) {
         applyPendingRetro(to: &buffer)
         func apply(_ e: Edit) {
             buffer.removeLast(min(e.deleteCount, buffer.count))
@@ -865,7 +896,7 @@ public final class TypingSession {
         } else if ch == "\t" && (updateSuggestions() || true) && !suggestions.isEmpty {
             if let e = accept(0) { apply(e) }
         } else if kind(of: ch) == .delimiter {
-            if let e = delimiter(ch) {
+            if let e = delimiter(ch, gap: gap) {
                 apply(e)
                 if e.repostKey { buffer.append(ch) }
             } else {
@@ -877,7 +908,7 @@ public final class TypingSession {
                 }
             }
         } else {
-            character(ch)
+            character(ch, gap: gap)
             buffer.append(ch)
         }
     }

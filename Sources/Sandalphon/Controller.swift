@@ -67,6 +67,8 @@ final class Controller {
     private var staleRetries = 0
     private var generation: UInt64 = 0
     private var lastKey = Date.distantPast
+    /// The typist's usual gap between keys in the current run of typing (see `KeyRhythm`); in memory only.
+    private var keyRhythm = KeyRhythm()
     /// The user pressed the shortcut: show suggestions until this word is finished.
     private var requested = false
     /// Alternatives for a selected word; picking one types over the selection.
@@ -239,6 +241,9 @@ final class Controller {
         lastKey = Date()
         let code = Int(event.getIntegerValueField(.keyboardEventKeycode))
         let flags = event.flags
+        // Only a key that types a character is part of the rhythm; anything else that gets here breaks it.
+        var typedCharacter = false
+        defer { if !typedCharacter { keyRhythm.interrupt() } }
 
         // Option-Escape, the classic macOS "complete this word" key, asks for suggestions.
         if code == kVK_Escape, flags.contains(.maskAlternate), !flags.contains(.maskCommand), settings.mode != .never {
@@ -384,10 +389,15 @@ final class Controller {
             shimmer(over: fix)
             held = true
         }
+        // How long after the key before this one came, against this typist's usual gap. Only the ratio is passed
+        // on, and nothing about timing is written anywhere. A key held down repeats at the keyboard's pace, not
+        // the typist's.
+        typedCharacter = event.getIntegerValueField(.keyboardEventAutorepeat) == 0
+        let gap: Float = typedCharacter ? keyRhythm.key(at: Double(event.timestamp) / 1e9) : 0
         if session.kind(of: ch) == .delimiter {
             requested = false
             session.eager = false
-            let edit = session.delimiter(ch)
+            let edit = session.delimiter(ch, gap: gap)
             if session.doubleSpaceCandidate != nil { checkDoubleSpace() }
             afterKey()
             if let edit {
@@ -395,7 +405,7 @@ final class Controller {
                 return nil
             }
         } else {
-            session.character(ch)
+            session.character(ch, gap: gap)
             afterKey()
         }
         if held {
@@ -629,6 +639,7 @@ final class Controller {
 
     /// The caret may have moved: drop what we know and look at the field again shortly.
     private func caretMoved() {
+        keyRhythm.reset()
         generation &+= 1
         shimmerEpoch &+= 1
         DispatchQueue.main.async { self.shimmerOverlay.cancel() }
