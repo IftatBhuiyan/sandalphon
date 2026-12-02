@@ -225,7 +225,7 @@ public final class Engine {
 
     /// Walks the trie computing a weighted Damerau-Levenshtein distance between each vocabulary word
     /// (what was meant) and `t` (what was typed). In prefix mode, matches trie prefixes instead of whole words.
-    private func fuzzy(_ t: [UInt8], maxCost: Float, prefixMode: Bool) -> [Match] {
+    private func fuzzy(_ t: [UInt8], maxCost: Float, prefixMode: Bool, early: Bool = false) -> [Match] {
         let n = t.count
         guard n > 0 else { return [] }
         let lex = lexicon
@@ -238,7 +238,7 @@ public final class Engine {
         defer { rows.deallocate() }
         let tChar = lex.tChar, tFirst = lex.tFirst, tNext = lex.tNext, tWord = lex.tWord
         let transposition = KeyboardModel.transposition
-        let extra = keyboard.extraCosts(t)
+        let extra = keyboard.extraCosts(t, early: early)
         for j in 1...n { rows[j] = rows[j - 1] + extra[j - 1] }
         var out: [Match] = []
         let sub = keyboard.sub
@@ -297,7 +297,9 @@ public final class Engine {
     func corrections(lower: String, t: [UInt8], ctx: Ctx) -> [Candidate] {
         let n = t.count
         var out: [Candidate] = []
-        for m in fuzzy(t, maxCost: KeyboardModel.maxCost(length: n), prefixMode: false) {
+        // (A letter typed too early is recognised here only: for a word being typed that is not a word. Look-back
+        // weighs real words, where "sis" may be exactly what was meant.)
+        for m in fuzzy(t, maxCost: KeyboardModel.maxCost(length: n), prefixMode: false, early: true) {
             let w = lexicon.words[Int(m.word)]
             if w == lower { continue }
             let score = gamma * log(probability(w, m.word, ctx)) - alpha * m.cost
@@ -390,6 +392,8 @@ public final class Engine {
                   lexicon.logP[Int(bi)] > tinyCommon,
                   let seen = lexicon.conv2[Lexicon.key(b, bi)], seen >= tinyPair else { return nil }
         } else if best.cost > limit { return nil }
+        // A capitalised word nobody knows is a name before it is a slip ("Kevyn"): no extra reach for those.
+        if best.cost > usual, t.count < 8, pattern == .capitalized { return nil }
         if best.cost > usual, t.count >= 4 {
             if list.count > 1, best.score - list[1].score < margin * (t.count >= 8 ? 2 : midSlipsMargin) { return nil }
             if lexicon.oddTrigrams(t) == 0 { return nil }

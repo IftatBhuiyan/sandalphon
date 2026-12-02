@@ -52,7 +52,7 @@ struct KeyboardModel {
     }
 
     /// Cost of each typed character being a stray extra keypress.
-    func extraCosts(_ t: [UInt8]) -> [Float] {
+    func extraCosts(_ t: [UInt8], early: Bool = false) -> [Float] {
         var out = [Float](repeating: 0.95, count: t.count)
         for j in 0..<t.count {
             if j > 0 && t[j] == t[j - 1] {
@@ -63,7 +63,9 @@ struct KeyboardModel {
             if j == 0 { out[j] *= KeyboardModel.firstLetterMultiplier }
             // A letter typed too early: the finger for a letter that is coming up gets there first ("ihim").
             let ahead = (j + 2 < t.count && t[j] == t[j + 2]) || (KeyboardModel.earlyReach >= 3 && j + 3 < t.count && t[j] == t[j + 3])
-            if ahead, (j == 0 || t[j] != t[j - 1]), j + 1 < t.count, t[j] != t[j + 1] {
+            // Only in short words, where it is the common slip; in a long one ("preprint") a repeated letter
+            // a few places on is ordinary spelling.
+            if early, t.count <= 5, ahead, (j == 0 || t[j] != t[j - 1]), j + 1 < t.count, t[j] != t[j + 1] {
                 let c = j == 0 ? KeyboardModel.earlyFirst : KeyboardModel.early
                 if c < out[j] { out[j] = c }
             }

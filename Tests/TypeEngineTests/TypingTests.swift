@@ -397,6 +397,10 @@ final class TypingTests: XCTestCase {
         XCTAssertEqual(s.simulate(typing: "looks, bht ethe words "), "Looks, but the words ")
         // Real words that only look like such slips stay.
         XCTAssertEqual(s.simulate(typing: "he said ethel was "), "He said Ethel was ")
+        XCTAssertEqual(s.simulate(typing: "read the preprint "), "Read the preprint ")
+        XCTAssertEqual(s.simulate(typing: "this sis of mine "), "This sis of mine ")
+        XCTAssertEqual(s.simulate(typing: "the coactivity was high "), "The coactivity was high ")
+        XCTAssertEqual(s.simulate(typing: "Kevyn will call tomorrow "), "Kevyn will call tomorrow ")
     }
 
 }
