@@ -843,6 +843,8 @@ public final class Engine {
         guard a != b, a.count >= 3, b.count >= 2, a.count <= 24, b.count <= 24, !isKnown(a), isKnown(b),
               !user.keep.contains(a), let ta = encode(a), let tb = encode(b),
               abs(ta.count - tb.count) <= 2, Engine.distance(ta, tb) <= 2 else { return }
+        // A word stopped partway and carried on ("impr", Backspace, "import") was never a finished mistake.
+        if tb.count > ta.count, zip(ta, tb).prefix(while: { $0 == $1 }).count >= ta.count - 1 { return }
         user.observeFix(typed: a, word: b, after: prev)
     }
 

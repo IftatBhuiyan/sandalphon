@@ -534,4 +534,12 @@ final class TypingTests: XCTestCase {
         print(String(format: "analyze: %.3f ms per keystroke", ms))
         XCTAssertLessThan(ms, 3)
     }
+
+    func testAWordStoppedPartwayIsNotARepair() {
+        let s = session()
+        s.capitalizeSentences = false
+        for _ in 0..<2 { _ = s.simulate(typing: "the impr\u{8}ort is ") }
+        XCTAssertTrue(s.engine.user.fixes.isEmpty)
+    }
+
 }
