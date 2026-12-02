@@ -7,6 +7,7 @@
 The dump is JSON lines; each article has a "text" field that is already free of markup. Only articles
 (namespace 0) are used. The text ends with the article's reference list, so lines of fewer than five words
 and lines that start "Retrieved" or "Archived from" are left out. Wikipedia text is CC BY-SA 4.0 (https://dumps.wikimedia.org/legal.html).
+A line that should be an article but is not valid JSON (a cut-short or damaged file) stops it with a non-zero exit.
 """
 import json, re, sys
 
@@ -33,7 +34,7 @@ def main():
     for line in sys.stdin.buffer:
         if not line.startswith(b'{"page_id"') and b'"text"' not in line: continue
         try: page = json.loads(line)
-        except ValueError: continue
+        except ValueError: sys.exit(f"wiki_text: a line of the dump is not valid JSON (damaged or cut short): {line[:80]!r}")
         text = page.get("text")
         if not text or page.get("namespace") not in (0, "0"): continue
         for s in sentences(text):

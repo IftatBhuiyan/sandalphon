@@ -2,18 +2,27 @@
 """Counts unigrams, bigrams and trigrams from plain text on stdin (one sentence per line),
 restricted to the lexicon vocabulary, and writes raw counts to OUT_DIR (uni.txt, bi.txt, tri.txt).
 
-  curl -sL https://object.pouta.csc.fi/OPUS-OpenSubtitles/v2018/mono/en.txt.gz | gunzip -c \
-    | python3 scripts/build_ngrams.py Data OUT_DIR [--lines 1000000] [--jobs N]
+  gunzip -c en.txt.gz | python3 scripts/build_ngrams.py Data OUT_DIR [--lines 1000000] [--jobs N] [--keep 1]
+
+(scripts/build_conv_model.sh runs it on files checked by scripts/fetch_corpora.sh; it cannot tell a cut-short
+input from a short one, so feed it from a checked file with `set -o pipefail`.)
 
 Works on text of any size in bounded memory: the input is counted a chunk of lines at a time (several
 chunks at once, one per process), each chunk's pair and triple counts are written to disk sorted, and
 the chunks are then added up one slice of the sorted order at a time. The chunk files live in
 OUT_DIR/chunks while it runs (about 20 bytes for each distinct pair or triple in a chunk).
+
+By default every pair and triple is written, however rare: the cut-off belongs after sources are mixed
+(mix_counts.py, build_model.py), since a pair just under it in two sources can pass once they are added.
+--keep N leaves out those seen fewer than N times, for a quick single-source build.
+
+If any chunk fails (a worker raises, is killed, or cannot write), the run stops with a non-zero exit and leaves
+no uni.txt, bi.txt or tri.txt behind; they are written under temporary names and renamed only at the end.
 """
-import array, bisect, mmap, multiprocessing, os, re, shutil, sys, threading
+import array, bisect, collections, concurrent.futures, mmap, os, re, shutil, sys
 
 B = 1 << 17
-KEEP = 4            # pairs and triples seen fewer times than this are not written
+KEEP = 1            # pairs and triples seen fewer times than this are not written (--keep)
 SLICE = 3_000_000   # chunk entries added up in memory at a time, per process
 TOK = re.compile(r"[a-z]+(?:'[a-z]+)*")
 
@@ -33,10 +42,10 @@ def load_vocab(data):
     return vocab, names
 
 
-def start(data, tmp):
-    global GET, NAMES, TMP
+def start(data, tmp, keep):
+    global GET, NAMES, TMP, KEEP
     vocab, NAMES = load_vocab(data)
-    GET, TMP = vocab.get, tmp
+    GET, TMP, KEEP = vocab.get, tmp, keep
 
 
 def lines_of(block):
@@ -119,12 +128,58 @@ def boundaries(kind, chunks, entries):
     return [0] + cuts + [None]
 
 
+def blocks(stdin, lines):
+    """The input, a chunk of `lines` lines at a time, numbered from 0."""
+    number = 0
+    while True:
+        block = []
+        for line in stdin:
+            block.append(line)
+            if len(block) == lines: break
+        if not block: return
+        yield number, b"".join(block)
+        number += 1
+
+
+def run(data, out, tmp, lines, jobs, keep):
+    uni, names = {}, load_vocab(data)[1]
+    chunks, entries = 0, [0, 0]
+    with concurrent.futures.ProcessPoolExecutor(jobs, initializer=start, initargs=(data, tmp, keep)) as pool:
+        try:
+            pending = collections.deque()  # at most jobs * 2 chunks read ahead of the counting, so memory stays bounded
+            work = blocks(sys.stdin.buffer, lines)
+            while True:
+                while len(pending) < jobs * 2 and (job := next(work, None)) is not None:
+                    pending.append(pool.submit(count_chunk, job))
+                if not pending: break
+                counts, sizes = pending.popleft().result()  # re-raises a worker's exception, or BrokenProcessPool
+                for k, v in counts.items(): uni[k] = uni.get(k, 0) + v  # in input order, so ties keep their order
+                chunks += 1
+                entries = [entries[0] + sizes[0], entries[1] + sizes[1]]
+                if chunks % 10 == 0: print(chunks * lines, *entries, file=sys.stderr, flush=True)
+            with open(os.path.join(out, "uni.txt.tmp"), "w") as f:
+                for k, v in sorted(uni.items(), key=lambda x: -x[1]): f.write(f"{names[k]} {v}\n")
+            for kind, n in (("bi", entries[0]), ("tri", entries[1])):
+                cuts = boundaries(kind, chunks, n)
+                work = [(kind, p, cuts[p], cuts[p + 1], chunks) for p in range(len(cuts) - 1)]
+                with open(os.path.join(out, f"{kind}.txt.tmp"), "wb") as f:  # in key order: by first word, then second
+                    for path in pool.map(add_slice, work):
+                        with open(path, "rb") as part: shutil.copyfileobj(part, f)
+                        os.remove(path)
+                print(kind, "added up in", len(work), "slices", file=sys.stderr, flush=True)
+        except BaseException:
+            pool.shutdown(wait=False, cancel_futures=True)
+            raise
+    return sum(uni.values())
+
+
 def main():
     args = sys.argv[1:]
-    lines, jobs = 1_000_000, max(1, (os.cpu_count() or 2) - 2)
+    lines, jobs, keep = 1_000_000, max(1, (os.cpu_count() or 2) - 2), KEEP
     while len(args) > 2:
         if args[2] == "--lines": lines = int(args[3])
         elif args[2] == "--jobs": jobs = int(args[3])
+        elif args[2] == "--keep": keep = int(args[3])
         else: sys.exit(__doc__)
         del args[2:4]
     global TMP
@@ -132,41 +187,20 @@ def main():
     TMP = tmp = os.path.join(out, "chunks")
     shutil.rmtree(tmp, ignore_errors=True)
     os.makedirs(tmp)
-    uni, names = {}, load_vocab(data)[1]
-    room = threading.Semaphore(jobs * 2)  # chunks read ahead of the counting, so memory stays bounded
-
-    def blocks():
-        number, stdin = 0, sys.stdin.buffer
-        while True:
-            block = []
-            for line in stdin:
-                block.append(line)
-                if len(block) == lines: break
-            if not block: return
-            room.acquire()
-            yield number, b"".join(block)
-            number += 1
-
-    chunks, entries = 0, [0, 0]
-    with multiprocessing.Pool(jobs, start, (data, tmp)) as pool:
-        for counts, sizes in pool.imap(count_chunk, blocks()):
-            room.release()
-            for k, v in counts.items(): uni[k] = uni.get(k, 0) + v  # in input order, so ties keep their order
-            chunks += 1
-            entries = [entries[0] + sizes[0], entries[1] + sizes[1]]
-            if chunks % 10 == 0: print(chunks * lines, *entries, file=sys.stderr, flush=True)
-        with open(os.path.join(out, "uni.txt"), "w") as f:
-            for k, v in sorted(uni.items(), key=lambda x: -x[1]): f.write(f"{names[k]} {v}\n")
-        for kind, n in (("bi", entries[0]), ("tri", entries[1])):
-            cuts = boundaries(kind, chunks, n)
-            work = [(kind, p, cuts[p], cuts[p + 1], chunks) for p in range(len(cuts) - 1)]
-            with open(os.path.join(out, f"{kind}.txt"), "wb") as f:  # in key order: by first word, then second
-                for path in pool.imap(add_slice, work):
-                    with open(path, "rb") as part: shutil.copyfileobj(part, f)
-                    os.remove(path)
-            print(kind, "added up in", len(work), "slices", file=sys.stderr, flush=True)
+    for kind in ("uni", "bi", "tri"):  # a failed run must not leave an earlier run's counts looking current
+        for name in (f"{kind}.txt", f"{kind}.txt.tmp"):
+            if os.path.exists(os.path.join(out, name)): os.remove(os.path.join(out, name))
+    try:
+        words = run(data, out, tmp, lines, jobs, keep)
+    except BaseException as e:
+        for kind in ("uni", "bi", "tri"):
+            if os.path.exists(os.path.join(out, f"{kind}.txt.tmp")): os.remove(os.path.join(out, f"{kind}.txt.tmp"))
+        shutil.rmtree(tmp, ignore_errors=True)
+        print(f"build_ngrams: failed, no counts written: {e!r}", file=sys.stderr)
+        sys.exit(1)
+    for kind in ("uni", "bi", "tri"): os.replace(os.path.join(out, f"{kind}.txt.tmp"), os.path.join(out, f"{kind}.txt"))
     shutil.rmtree(tmp)
-    print("done", sum(uni.values()), "words", file=sys.stderr)
+    print("done", words, "words", file=sys.stderr)
 
 
 if __name__ == "__main__":

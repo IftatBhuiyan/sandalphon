@@ -9,9 +9,14 @@ rounded. So `dialogue:70 wikipedia:30` gives text that is 70% dialogue whatever 
 and a single source is simply rescaled. OUT_DIR gets uni.txt, bi.txt and tri.txt for build_model.py. Keeping
 TOTAL_WORDS the same from one build to the next keeps counts on the scale the engine's thresholds expect.
 The pair and triple files are read side by side in their sorted order, so nothing large is held in memory.
+
+Give it the complete counts of each source (build_ngrams.py without --keep): a pair or triple is dropped only
+here, after the sources are added, when its mixed count is under KEEP, far below the cut-offs build_model.py uses.
 """
 import heapq, itertools, os, sys
-from build_ngrams import B, KEEP, load_vocab
+from build_ngrams import B, load_vocab
+
+KEEP = 4  # mixed pairs and triples under this are not written
 
 
 def scaled(path, scale, ids, n):
