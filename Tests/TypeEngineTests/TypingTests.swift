@@ -314,6 +314,13 @@ final class TypingTests: XCTestCase {
         // From then on it is done for them.
         XCTAssertEqual(s.simulate(typing: "check the kalendr today "), "check the calendar today ")
         XCTAssertEqual(s.engine.user.persisted().fixes, ["kalendr": ["the calendar": 2]])
+        // What is saved reads back the same, and still applies.
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("sandalphon-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try? JSONEncoder().encode(s.engine.user.persisted()).write(to: url)
+        let saved = UserModel.load(from: url)
+        XCTAssertEqual(saved.fixes, ["kalendr": ["the calendar": 2]])
+        XCTAssertEqual(saved.personalFix("kalendr", after: "the"), "calendar")
         // Undoing it once stops it for good.
         XCTAssertEqual(s.simulate(typing: "the kalendr \u{8}"), "the kalendr ")
         XCTAssertEqual(s.simulate(typing: "check the kalendr today "), "check the kalendr today ")
@@ -340,6 +347,24 @@ final class TypingTests: XCTestCase {
             XCTAssertEqual(buffer, "calendar ")
             XCTAssertTrue(m.engine.user.fixes.isEmpty)
         }
+        // So does one after a Backspace that asked for the field to be read again (its own reset comes first).
+        let r = session()
+        r.capitalizeSentences = false
+        for _ in 0..<2 {
+            var buffer = ""
+            r.seed(textBeforeCaret: "")
+            for ch in "kalendr\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}" { r.type(ch, into: &buffer) }
+            r.reset()   // the app re-reading the field after that Backspace
+            r.reset()   // the caret moving
+            buffer = ""
+            for ch in "calendar " { r.type(ch, into: &buffer) }
+            XCTAssertTrue(r.engine.user.fixes.isEmpty)
+        }
+        // While a repair that overshoots the start of the field is still learned.
+        let o = session()
+        o.capitalizeSentences = false
+        for _ in 0..<2 { _ = o.simulate(typing: "kalendr\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}calendar ") }
+        XCTAssertEqual(o.engine.user.fixes["kalendr"]?["<s> calendar"], 2)
         // Rewriting one word as an unrelated one teaches nothing.
         let t = session()
         t.capitalizeSentences = false
@@ -381,6 +406,8 @@ final class TypingTests: XCTestCase {
             _ = s.simulate(typing: "Aarav \u{8}\u{8}\u{8}\u{8}\u{8}\u{8}Aram ")
             _ = s.simulate(typing: "we rsync \u{8}\u{8}\u{8}\u{8}\u{8}\u{8}sync ")
         }
+        XCTAssertEqual(s.engine.user.fixes["aarav"]?["<s> aram"], 2)
+        XCTAssertEqual(s.engine.user.fixes["rsync"]?["we sync"], 2)
         // A name typed with its capital, and a word after something other than what it was repaired after.
         XCTAssertEqual(s.simulate(typing: "Aarav will use rsync today "), "Aarav will use rsync today ")
         // Where it was learned, the repair is still made.

@@ -81,8 +81,9 @@ public final class TypingSession {
     /// if they turn "improt" into "import" by hand, that pair is learned. Dropped at the next whitespace or
     /// punctuation, and whenever the caret or focus moves.
     private var reworked: String?
-    /// Set when a Backspace asked for the field to be read again: the reset and re-read that follow are that
-    /// Backspace's own doing, not the caret going somewhere else, so the word being repaired is kept.
+    /// Set when a Backspace asked for the field to be read again: the one reset that follows (and the re-read
+    /// after it) are that Backspace's own doing, not the caret going somewhere else, so the word being repaired
+    /// is kept. Any further reset before the re-read is a real move.
     private var backspaceResync = false
     /// The word that was finished by a semicolon, while the next word is being typed right after it.
     private var semicolonStem: String?
@@ -167,7 +168,8 @@ public final class TypingSession {
 
     /// Caret moved, focus changed, or a shortcut ran: forget everything.
     public func reset() {
-        if !backspaceResync { reworked = nil } // the caret went elsewhere: whatever was being repaired is behind us
+        // The caret went elsewhere: whatever was being repaired is behind us.
+        if backspaceResync { backspaceResync = false } else { reworked = nil }
         word = ""
         extraSpaceDropped = false
         context = []
@@ -193,7 +195,10 @@ public final class TypingSession {
     /// Re-establishes state from the text before the caret, or (nil) from nothing at all,
     /// in which case the session stays hands-off until the next whitespace.
     public func seed(textBeforeCaret: String?) {
+        // A re-read is not a move: anything that moved the caret has already reset the session.
+        let repairing = reworked
         reset()
+        reworked = repairing
         backspaceResync = false
         needsSeed = false
         guard let text = textBeforeCaret else {
