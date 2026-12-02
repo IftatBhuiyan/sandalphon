@@ -763,6 +763,7 @@ public final class Engine {
             return confusable(current: current, left: left, right: right)
         }
         let typedKnown = isKnown(lowerTyped)
+        if lowerCurrent == lowerTyped, lexicon.handPicked.contains(lowerTyped) { return nil } // "ofc", "tmp": meant as typed
         if lowerTyped.hasSuffix("'s"), isKnown(String(lowerTyped.dropLast(2))) { return nil }
         if !lexicon.contains(lowerCurrent) && isKnown(lowerCurrent) { return nil } // the user's own word
         // A well-known misspelling already has its one right answer (thier -> their); context must not move it.
