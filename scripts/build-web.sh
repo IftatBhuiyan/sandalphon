@@ -30,7 +30,7 @@ TOOLCHAIN="$HOME/Library/Developer/Toolchains/swift-$SWIFT_VERSION-RELEASE.xctoo
 SDK="swift-$SWIFT_VERSION-RELEASE_wasm"
 SHIM_VERSION=0.4.2
 DATA=(unigrams.txt bigrams.txt wordlist.txt extra.txt modern.txt display.txt misspellings.txt
-      misspellings_wikipedia.txt phrases.txt conv_vocab.txt conv2.bin conv3.bin)
+      misspellings_wikipedia.txt phrases.txt typing_costs.txt conv_vocab.txt conv2.bin conv3.bin)
 
 [[ -x "$TOOLCHAIN/swift" ]] || { echo "missing $TOOLCHAIN (see docs/WEB.md)" >&2; exit 1; }
 command -v wasm-opt >/dev/null || { echo "missing wasm-opt: brew install binaryen" >&2; exit 1; }

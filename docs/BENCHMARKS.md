@@ -14,7 +14,10 @@ asked to type is what was meant; the text they left in the box is what was typed
 left are wrong.
 
 The dataset is free for non-commercial use with attribution, which is not compatible with redistributing it
-here, so **neither the data nor anything derived from it is in this repository**. To run the benchmark:
+here, so **none of its sentences, keystrokes or participant data are in this repository**, and neither are the
+benchmark files made from them. The one thing derived from it that is here is `Data/typing_costs.txt`:
+aggregate statistics (how often one letter is hit for another, and the like), included with the authors'
+permission. See "The costs of typing mistakes" below. To run the benchmark:
 
 1. Download `Keystrokes.zip` (1.5 GB) from the page above, to a folder outside this repository.
 2. `python3 scripts/prepare_real_typing.py Keystrokes.zip OUT_DIR` (about four minutes). It writes lines of
@@ -32,6 +35,30 @@ What it does not cover: the mistakes are from 168,000 people, but the sentences 
 1,400 (mostly business email and news), so the vocabulary is narrow; people were
 copying rather than composing, and mistakes that add or drop a space are left out because the words no longer
 line up.
+
+## The costs of typing mistakes (`Data/typing_costs.txt`)
+
+How much each slip counts against a correction (one letter for another, a letter left out, two swapped) is
+learned from the same dataset, from sentences the benchmark above is not reported on. To regenerate it, after
+steps 1 and 2 above:
+
+```sh
+python3 scripts/learn_error_costs.py split OUT_DIR LEARN_DIR
+python3 scripts/learn_error_costs.py learn Data/typing_costs.txt LEARN_DIR/learn-final.tsv --report
+sandalphon-eval Data --real LEARN_DIR/tune.tsv
+```
+
+`split` leaves the half behind `bench-test.tsv` unread and divides the development half by sentence: 60% to
+learn from, 40% (`tune.tsv`) to measure on. `learn` lines each mistyped word up against the word that was
+meant, counts every kind of slip against how often it could have happened, and turns the rates into costs on
+the scale the engine already used (-ln(rate) / K, with K set so that a neighbouring key still costs 0.55 at
+the median). Rare events lean on the hand-set costs. The file holds numbers indexed by letter and nothing else.
+Keep `LEARN_DIR` outside the repository too.
+
+Without the file the engine uses the hand-set costs built into `Sources/TypeEngine/KeyboardModel.swift`. With
+it, a left-out letter costs about half as much, so how far the search reaches (`learnedReach` there) is set
+lower to match, and so is the limit for changing a word of four to seven letters outright (0.9 instead of 0.96). Costs for stray letters are learned as well (`--extra`) but did worse than the hand-set ones
+and are left out.
 
 ## Sentences of your own (`SANDALPHON_HELDOUT`)
 

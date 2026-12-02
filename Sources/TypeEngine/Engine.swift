@@ -52,7 +52,7 @@ private func env(_ name: String) -> Float? { ProcessInfo.processInfo.environment
 public final class Engine {
     public let lexicon: Lexicon
     public let user: UserModel
-    private let keyboard = KeyboardModel()
+    private let keyboard: KeyboardModel
 
     /// Write names, places and brands with their capitals ("london" -> "London").
     public var capitalizeNames = true
@@ -109,6 +109,10 @@ public final class Engine {
     public init(lexicon: Lexicon, dataDirectory: URL, user: UserModel = UserModel()) throws {
         self.lexicon = lexicon
         self.user = user
+        keyboard = KeyboardModel(dataDirectory: dataDirectory)
+        // With the learned costs a left-out letter is cheap enough that a short name is often one slip from a
+        // common word ("jon", "john"); a slightly lower limit keeps those as typed. Tuned with the costs.
+        if keyboard.learned, env("SANDALPHON_AUTOCOST") == nil { autoCostShort = 0.9 }
         // The hand-written list is read last so that it wins over the imported one.
         for name in ["misspellings_wikipedia.txt", "misspellings.txt"] {
             guard let text = try? String(contentsOf: dataDirectory.appendingPathComponent(name), encoding: .utf8) else { continue }
@@ -232,22 +236,22 @@ public final class Engine {
         rows.initialize(repeating: 0)
         defer { rows.deallocate() }
         let tChar = lex.tChar, tFirst = lex.tFirst, tNext = lex.tNext, tWord = lex.tWord
-        let transposition = KeyboardModel.transposition
+        let transposition = keyboard.transposition, firstLetter = keyboard.firstLetterMultiplier
         let extra = keyboard.extraCosts(t)
         for j in 1...n { rows[j] = rows[j - 1] + extra[j - 1] }
         var out: [Match] = []
-        let sub = keyboard.sub
+        let sub = keyboard.sub, omitTable = keyboard.omitTable
 
         func visit(_ node: Int32, _ d: Int, _ parent: UInt8, _ parentMin: Float) {
             let c = tChar[Int(node)]
             let cur = d * width, prev = (d - 1) * width
-            let omit = keyboard.omit(c, parent: parent, pos: d - 1)
+            let omit = omitTable[(d == 1 ? KeyboardModel.omitFirst : c == parent ? KeyboardModel.omitDouble : KeyboardModel.omitOther) + Int(c)]
             rows[cur] = rows[prev] + omit
             var minV = rows[cur]
             for j in 1...n {
                 let tc = t[j - 1]
                 var s = sub[Int(c) * alphabetSize + Int(tc)]
-                if d == 1 && j == 1 { s *= KeyboardModel.firstLetterMultiplier }
+                if d == 1 && j == 1 { s *= firstLetter }
                 var v = rows[prev + j - 1] + s
                 let del = rows[prev + j] + omit
                 if del < v { v = del }
@@ -261,8 +265,13 @@ public final class Engine {
                 if v < minV { minV = v }
             }
             // A transposition can reach back to the row above, so that row must be hopeless too.
-            if minV > maxCost && parentMin + transposition > maxCost { return }
-            let total = rows[cur + n]
+            var total = rows[cur + n]
+            if !prefixMode && d >= 2 {
+                // Everything typed, and only the word's last letter left out.
+                let short = rows[prev + n] + omitTable[KeyboardModel.omitLast + Int(c)]
+                if short < total { total = short }
+            }
+            if minV > maxCost && parentMin + transposition > maxCost && total > maxCost { return }
             if total <= maxCost {
                 if prefixMode {
                     if d >= n - 1 { out.append(Match(node: node, word: -1, cost: total)) }
@@ -292,7 +301,7 @@ public final class Engine {
     func corrections(lower: String, t: [UInt8], ctx: Ctx) -> [Candidate] {
         let n = t.count
         var out: [Candidate] = []
-        for m in fuzzy(t, maxCost: KeyboardModel.maxCost(length: n), prefixMode: false) {
+        for m in fuzzy(t, maxCost: keyboard.maxCost(length: n), prefixMode: false) {
             let w = lexicon.words[Int(m.word)]
             if w == lower { continue }
             let score = gamma * log(probability(w, m.word, ctx)) - alpha * m.cost
@@ -371,7 +380,7 @@ public final class Engine {
         // A long word typed fast can hold two or three slips at once ("unibveraiyt"). That much damage is
         // accepted only when no other word comes close, and when the letters as typed could not be a word
         // at all: a rare but real word ("abiogenesis") is made of ordinary letter runs, a slip is not.
-        // (The search itself stops at `KeyboardModel.maxCost`; looking further cost a quarter more time per
+        // (The search itself stops at `KeyboardModel.maxCost(length:)`; looking further cost a quarter more time per
         // word for no measurable gain.)
         let limit = t.count >= 8 && severalSlips > 0
             ? max(usual, severalSlips + severalSlipsPerLetter * Float(t.count - 8)) : usual
@@ -785,7 +794,7 @@ public final class Engine {
         var costs: [Int32: Float] = [:]
         // A two-letter word that is a word ("ai", "ok") is only ever swapped for a very near one, as before the
         // search for two-letter slips was widened.
-        let reach: Float = t.count == 2 && typedKnown ? 0.6 : KeyboardModel.maxCost(length: t.count)
+        let reach: Float = t.count == 2 && typedKnown ? 0.6 : keyboard.maxCost(length: t.count)
         for m in fuzzy(t, maxCost: reach, prefixMode: false) {
             costs[m.word] = min(costs[m.word] ?? .infinity, m.cost)
         }

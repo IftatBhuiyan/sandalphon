@@ -7,6 +7,9 @@ All notable changes to Sandalphon are recorded here. The format follows
 ## [Unreleased]
 
 ### Changed
+- What each typing slip costs is now learned from real typing (the 136M Keystrokes dataset, aggregate
+  statistics only, with the authors' permission) instead of set by hand. A left-out letter turns out to be far
+  more common than assumed.
 - The Privacy page in Settings says exactly what the learned-words file holds (including undone corrections
   and the names from your Mac account) and that updates are downloaded as well as checked.
 
