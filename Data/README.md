@@ -1,7 +1,11 @@
 # Language data
 
-Everything Sandalphon knows about English lives in this folder. The code is MIT licensed; the data comes
-from the sources below and keeps their terms.
+Everything Sandalphon knows about English lives in this folder. The MIT licence in [LICENSE](../LICENSE) covers
+the code only. The data comes from the sources below and keeps their terms: `conv_vocab.txt`, `conv2.bin`,
+`conv3.bin` and `misspellings_wikipedia.txt` are CC BY-SA 4.0 (derived from Wikipedia), `unigrams.txt` and
+`bigrams.txt` are MIT (SymSpell), `wordlist.txt` is under the SCOWL licence (notice below). This file is copied
+into the app (`Sandalphon.app/Contents/Resources/Data/README.md`) and the web demo, so the notices travel with
+the data.
 
 | File | What it is | Source |
 |---|---|---|
@@ -17,27 +21,21 @@ from the sources below and keeps their terms.
 ## Rebuilding the conversational model
 
 ```sh
-# Dialogue: all of OpenSubtitles 2018 English (3.7 GB to download, about 20 minutes to count)
-curl -sL https://object.pouta.csc.fi/OPUS-OpenSubtitles/v2018/mono/en.txt.gz | gunzip -c \
-  | python3 scripts/build_ngrams.py Data /tmp/dialogue
-
-# Encyclopedia: every fifth file of an English Wikipedia search-index dump (00000, 00005 ... 00065)
-W=https://dumps.wikimedia.org/other/cirrus_search_index/20261129/index_name=enwiki_content
-for i in 00 05 10 15 20 25 30 35 40 45 50 55 60 65; do
-  curl -sfL $W/enwiki_content-20261129-000$i.json.bz2 | bzip2 -dc
-done | python3 scripts/wiki_text.py | python3 scripts/build_ngrams.py Data /tmp/wikipedia
-
-# 70% dialogue, 30% encyclopedia, on the scale of the dialogue counts
-python3 scripts/mix_counts.py Data /tmp/counts 2364727569 /tmp/dialogue:70 /tmp/wikipedia:30
-# keep pairs seen 181 times and triples seen 167 times, written on the scale of 126 million words
-python3 scripts/build_model.py /tmp/counts Data 181 167 125809898
+# Download all of OpenSubtitles 2018 English (3.7 GB) and every fifth file of an English Wikipedia
+# search-index dump (00000, 00005 ... 00065, 8.8 GB), each checked for size, MD5 where published, and a clean end
+scripts/fetch_corpora.sh ~/corpora 20261129
+# Count each source completely, mix 70% dialogue / 30% encyclopedia, keep pairs seen 181 times and triples
+# seen 167 times, written on the scale of 126 million words (about an hour and 25 GB of work space)
+scripts/build_conv_model.sh ~/corpora /tmp/conv-work 181 167
 ```
 
-`build_ngrams.py` counts in bounded memory (a million lines at a time, several processes), so the size of the
-text does not matter; it needs a few GB of disk in its output folder while it runs. Wikimedia keeps only recent
+The steps inside `build_conv_model.sh` are `build_ngrams.py` (counts in bounded memory, a million lines at a
+time in several processes, so the size of the text does not matter), `mix_counts.py` and `build_model.py`.
+The cut-offs are applied only after the two sources are added, and any failed download, damaged archive or
+failed chunk stops the build with an error instead of producing smaller counts. Wikimedia keeps only recent
 dumps, so use a current date in place of `20261129`; the counts will differ slightly. The thresholds are chosen
 so that `conv2.bin` and `conv3.bin` together stay under 22.8 MB (the app's download and the browser demo must
-not grow), and the last argument keeps counts on the scale the engine's thresholds were tuned on.
+not grow), and the last step keeps counts on the scale the engine's thresholds were tuned on.
 
 ## Rebuilding the word list
 
