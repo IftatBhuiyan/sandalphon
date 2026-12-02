@@ -303,6 +303,37 @@ final class TypingTests: XCTestCase {
         XCTAssertEqual(t.simulate(typing: "don; later "), "expanded; later ")
     }
 
+    func testLearnsTheUsersOwnCorrections() {
+        let s = session()
+        s.capitalizeSentences = false
+        // "zcalendr" is too far gone to be corrected for anyone...
+        XCTAssertEqual(s.simulate(typing: "check the kalendr today "), "check the kalendr today ")
+        // ...but this person goes back and repairs it by hand, twice (after the space, and before it).
+        XCTAssertEqual(s.simulate(typing: "check the kalendr \u{8}\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}calendar "), "check the calendar ")
+        XCTAssertEqual(s.simulate(typing: "my kalendr\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}calendar is full "), "my calendar is full ")
+        // From then on it is done for them.
+        XCTAssertEqual(s.simulate(typing: "check the kalendr today "), "check the calendar today ")
+        XCTAssertEqual(s.engine.user.persisted().fixes, ["kalendr": ["calendar": 2]])
+        // Undoing it once stops it for good.
+        XCTAssertEqual(s.simulate(typing: "kalendr \u{8}"), "kalendr ")
+        XCTAssertEqual(s.simulate(typing: "check the kalendr today "), "check the kalendr today ")
+        // Rewriting one word as an unrelated one teaches nothing.
+        let t = session()
+        t.capitalizeSentences = false
+        for _ in 0..<3 { _ = t.simulate(typing: "we went zzqx\u{8}\u{8}\u{8}\u{8}home ") }
+        XCTAssertTrue(t.engine.user.fixes.isEmpty)
+    }
+
+    func testOldLearnedFilesStillLoad() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("sandalphon-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try Data(#"{"words":{"omw":3},"bigrams":{},"trigrams":{},"keep":["teh"],"casing":{},"total":3}"#.utf8).write(to: url)
+        let m = UserModel.load(from: url)
+        XCTAssertEqual(m.count("omw"), 3)
+        XCTAssertTrue(m.keep.contains("teh"))
+        XCTAssertTrue(m.fixes.isEmpty)
+    }
+
     func testLeavesGoodTextAlone() {
         let text = "The quick brown fox jumps over the lazy dog. I think we should meet at noon, it's fine. "
         XCTAssertEqual(type(text), text)

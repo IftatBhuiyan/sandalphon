@@ -77,6 +77,9 @@ public final class TypingSession {
     private var lastCorrection: (original: String, replacement: String, delimiter: String, shortcut: Bool)?
     /// Everything typed since the last whitespace, punctuation included, for matching shortcut keys.
     private var rawToken = ""
+    /// A word the user has started deleting, kept until the word that replaces it is finished: if they turn
+    /// "improt" into "import" by hand, that pair is learned. Survives the re-read of the field that follows.
+    private var reworked: String?
     /// The word that was finished by a semicolon, while the next word is being typed right after it.
     private var semicolonStem: String?
     private var semicolonTail = ""
@@ -375,6 +378,11 @@ public final class TypingSession {
                 retroDue = true
             }
             if replacedPrevious, !context.isEmpty { context.removeLast() }
+            // The user's own repair of a word they had typed: learn it, unless we made the change ourselves.
+            if let before = reworked, learningEnabled, final == word, !replacedPrevious {
+                engine.learnOwnFix(typed: before, word: word)
+            }
+            reworked = nil
             commit(final)
             committed = final
             atFieldStart = false
@@ -508,10 +516,14 @@ public final class TypingSession {
         lastCorrection = nil
         if !rawToken.isEmpty { rawToken.removeLast() }
         if !word.isEmpty {
+            // Going back into a word that was typed to its end: what stood there may be about to be repaired.
+            if reworked == nil, !dirty, word.count >= 3 { reworked = word }
             word.removeLast()
             docRemove(1)
             refresh()
         } else {
+            // Backspacing over the space after a finished word, to go back into it.
+            if reworked == nil, let last = spans.last, last.start + last.text.count + 1 == doc.count { reworked = last.text }
             suggestions = []
             clearRun()
             needsSeed = true

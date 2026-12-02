@@ -332,6 +332,8 @@ public final class Engine {
                         cands: inout [Candidate]?) -> String? {
         if pattern == .mixed || pattern == .upper { return nil }
         if user.keep.contains(lower) { return nil }
+        // A change this person has made by hand at least twice ("improt" -> "import") is made for them.
+        if let own = user.personalFix(lower) { return differing(pattern.apply(to: own), from: typed) }
         if let fixed = overrides[lower] {
             if lower == "ill" {
                 guard let prev = ctx.prev, prev != Lexicon.startToken, !illContexts.contains(prev) else { return nil }
@@ -828,6 +830,31 @@ public final class Engine {
         return share < 0.12
     }
 
+    /// The user went back and changed `typed` to `word` themselves. Remembered when it looks like the repair of
+    /// a slip: `typed` is not a word, `word` is one, and the two are close.
+    public func learnOwnFix(typed: String, word: String) {
+        let a = normalize(typed), b = normalize(word)
+        guard a != b, a.count >= 3, b.count >= 2, a.count <= 24, b.count <= 24, !isKnown(a), isKnown(b),
+              !user.keep.contains(a), let ta = encode(a), let tb = encode(b),
+              abs(ta.count - tb.count) <= 2, Engine.distance(ta, tb) <= 2 else { return }
+        user.observeFix(typed: a, word: b)
+    }
+
+    /// Plain Damerau-Levenshtein distance (each edit costs 1), capped use only: small inputs.
+    static func distance(_ a: [UInt8], _ b: [UInt8]) -> Int {
+        if a.isEmpty || b.isEmpty { return max(a.count, b.count) }
+        var d = [[Int]](repeating: [Int](repeating: 0, count: b.count + 1), count: a.count + 1)
+        for i in 0...a.count { d[i][0] = i }
+        for j in 0...b.count { d[0][j] = j }
+        for i in 1...a.count {
+            for j in 1...b.count {
+                d[i][j] = min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1))
+                if i > 1, j > 1, a[i - 1] == b[j - 2], a[i - 2] == b[j - 1] { d[i][j] = min(d[i][j], d[i - 2][j - 2] + 1) }
+            }
+        }
+        return d[a.count][b.count]
+    }
+
     // MARK: - Learning
 
     /// Records a word the user committed (after any correction), so future suggestions adapt.
@@ -857,6 +884,7 @@ public final class Engine {
 
     /// The user undid an autocorrection of this word: stop correcting it.
     public func keep(word: String) {
+        user.forgetFix(normalize(word))
         user.markKept(normalize(word))
     }
 }

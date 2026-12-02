@@ -20,9 +20,44 @@ public final class UserModel: Codable {
     public var total: Int = 0
     public private(set) var dirty = false
 
-    enum CodingKeys: String, CodingKey { case words, bigrams, trigrams, keep, casing, total }
+    /// Corrections the user made by hand: a mistyped word -> what they changed it to -> how many times.
+    /// Once the same change has been made twice, Sandalphon makes it for them.
+    public var fixes: [String: [String: Int]] = [:]
+
+    enum CodingKeys: String, CodingKey { case words, bigrams, trigrams, keep, casing, total, fixes }
 
     public init() {}
+
+    /// Files written by earlier versions lack the newer fields, so each is read only if present.
+    public required init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        words = try c.decodeIfPresent([String: Int].self, forKey: .words) ?? [:]
+        bigrams = try c.decodeIfPresent([String: [String: Int]].self, forKey: .bigrams) ?? [:]
+        trigrams = try c.decodeIfPresent([String: [String: Int]].self, forKey: .trigrams) ?? [:]
+        keep = try c.decodeIfPresent(Set<String>.self, forKey: .keep) ?? []
+        casing = try c.decodeIfPresent([String: String].self, forKey: .casing) ?? [:]
+        total = try c.decodeIfPresent(Int.self, forKey: .total) ?? 0
+        fixes = try c.decodeIfPresent([String: [String: Int]].self, forKey: .fixes) ?? [:]
+    }
+
+    /// The user changed `typed` to `word` by hand.
+    func observeFix(typed: String, word: String) {
+        guard fixes.count < 5000 || fixes[typed] != nil else { return }
+        fixes[typed, default: [:]][word, default: 0] += 1
+        dirty = true
+    }
+
+    /// What the user has changed `typed` to at least twice, and far more often than to anything else.
+    func personalFix(_ typed: String) -> String? {
+        guard let options = fixes[typed], let best = options.max(by: { $0.value < $1.value }), best.value >= 2 else { return nil }
+        let others = options.values.reduce(0, +) - best.value
+        return best.value >= 2 * max(others, 1) || others == 0 ? best.key : nil
+    }
+
+    /// The user undid a fix of `typed`: stop making it.
+    func forgetFix(_ typed: String) {
+        if fixes.removeValue(forKey: typed) != nil { dirty = true }
+    }
 
     public static func load(from url: URL) -> UserModel {
         guard let data = try? Data(contentsOf: url),
@@ -44,6 +79,7 @@ public final class UserModel: Codable {
         words = clean(words)
         bigrams = bigrams.compactMapValues { let t = clean($0); return t.isEmpty ? nil : t }
         trigrams = trigrams.compactMapValues { let t = clean($0); return t.isEmpty ? nil : t }
+        fixes = fixes.compactMapValues { let t = clean($0); return t.isEmpty ? nil : t }
         total = min(max(total, 0), Self.countLimit)
     }
 
@@ -62,6 +98,7 @@ public final class UserModel: Codable {
         copy.bigrams = repeated(bigrams)
         copy.trigrams = repeated(trigrams)
         copy.keep = keep
+        copy.fixes = repeated(fixes)
         copy.casing = casing.filter { copy.words[$0.key] != nil }
         copy.total = copy.words.values.reduce(0, +)
         return copy
@@ -102,7 +139,7 @@ public final class UserModel: Codable {
 
     /// Forgets everything learned.
     public func clear() {
-        words = [:]; bigrams = [:]; trigrams = [:]; keep = []; casing = [:]; total = 0
+        words = [:]; bigrams = [:]; trigrams = [:]; keep = []; casing = [:]; total = 0; fixes = [:]
         dirty = true
     }
 
