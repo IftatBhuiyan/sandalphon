@@ -49,7 +49,8 @@ public final class UserModel: Codable {
 
     /// What the user has changed `typed` to at least twice, and far more often than to anything else.
     func personalFix(_ typed: String) -> String? {
-        guard let options = fixes[typed], let best = options.max(by: { $0.value < $1.value }), best.value >= 2 else { return nil }
+        guard let options = fixes[typed], let best = options.filter({ !$0.key.isEmpty }).max(by: { $0.value < $1.value }),
+              best.value >= 2 else { return nil }
         let others = options.values.reduce(0, +) - best.value
         return best.value >= 2 * max(others, 1) || others == 0 ? best.key : nil
     }
@@ -98,7 +99,15 @@ public final class UserModel: Codable {
         copy.bigrams = repeated(bigrams)
         copy.trigrams = repeated(trigrams)
         copy.keep = keep
-        copy.fixes = repeated(fixes)
+        // Repairs made once are not saved as words, but how many there were is, so that a typo repaired in
+        // several different ways is not later taken to have one clear answer.
+        copy.fixes = fixes.compactMapValues { options in
+            var kept = options.filter { $0.value > 1 && !$0.key.isEmpty }
+            guard !kept.isEmpty else { return nil }
+            let others = options.filter { $0.value <= 1 || $0.key.isEmpty }.values.reduce(0, +)
+            if others > 0 { kept[""] = others }
+            return kept
+        }
         copy.casing = casing.filter { copy.words[$0.key] != nil }
         copy.total = copy.words.values.reduce(0, +)
         return copy

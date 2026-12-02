@@ -332,8 +332,6 @@ public final class Engine {
                         cands: inout [Candidate]?) -> String? {
         if pattern == .mixed || pattern == .upper { return nil }
         if user.keep.contains(lower) { return nil }
-        // A change this person has made by hand at least twice ("improt" -> "import") is made for them.
-        if let own = user.personalFix(lower) { return differing(pattern.apply(to: own), from: typed) }
         if let fixed = overrides[lower] {
             if lower == "ill" {
                 guard let prev = ctx.prev, prev != Lexicon.startToken, !illContexts.contains(prev) else { return nil }
@@ -362,6 +360,12 @@ public final class Engine {
         if afterTitle { return differing(CasePattern.capitalized.apply(to: lower), from: typed) }
         // A capitalised unknown word in the middle of a sentence is almost always a name.
         if pattern == .capitalized, let prev = ctx.prev, prev != Lexicon.startToken { return nil }
+        // A change this person has made by hand at least twice ("improt" -> "import") is made for them, written
+        // the way that word is written ("mnodya" -> "Monday").
+        if let own = user.personalFix(lower), !Engine.neverSubstitute.contains(own) {
+            let shown = lexicon.index[own].map { lexicon.displayForm($0) } ?? own
+            return differing(pattern.apply(to: shown), from: typed)
+        }
 
         let list = corrections(lower: lower, t: t, ctx: ctx)
         cands = list
@@ -868,6 +872,11 @@ public final class Engine {
     }
 
     /// A word that was learned turned out to be a slip and has been replaced: forget it, learn the fix.
+    /// Takes back one use of a word: the user has gone back into it, so it was not what they meant.
+    public func unlearn(word: String, context: [String]) {
+        user.retract(word: normalize(word), context: context)
+    }
+
     public func relearn(from old: String, to new: String, context: [String]) {
         user.retract(word: normalize(old), context: context)
         learn(word: new, context: context)

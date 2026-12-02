@@ -317,6 +317,27 @@ final class TypingTests: XCTestCase {
         // Undoing it once stops it for good.
         XCTAssertEqual(s.simulate(typing: "kalendr \u{8}"), "kalendr ")
         XCTAssertEqual(s.simulate(typing: "check the kalendr today "), "check the kalendr today ")
+        // At the start of a sentence, where the repaired word also gets its capital; and a name keeps its own.
+        let c = session()
+        // (The first Backspace undoes the capital, the second deletes the space, the rest the letters.)
+        for _ in 0..<2 { _ = c.simulate(typing: "mnodya \u{8}\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}monday ") }
+        XCTAssertEqual(c.simulate(typing: "see you on mnodya then "), "See you on Monday then ")
+        // A capitalised word in the middle of a sentence is a name, whatever was learned.
+        for _ in 0..<2 { _ = c.simulate(typing: "the kalendr \u{8}\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}calendar ") }
+        // (Going back into a word takes back its use, so the mistake never becomes one of the user's own words.)
+        XCTAssertEqual(c.engine.user.count("kalendr"), 0)
+        XCTAssertEqual(c.simulate(typing: "ask Kalendr about it "), "Ask Kalendr about it ")
+        // A caret move in between means the two words have nothing to do with each other.
+        let m = session()
+        m.capitalizeSentences = false
+        for _ in 0..<3 {
+            var buffer = ""
+            for ch in "the kalendr \u{8}\u{8}" { m.type(ch, into: &buffer) }
+            m.reset()
+            buffer = ""
+            for ch in "calendar " { m.type(ch, into: &buffer) }
+        }
+        XCTAssertTrue(m.engine.user.fixes.isEmpty)
         // Rewriting one word as an unrelated one teaches nothing.
         let t = session()
         t.capitalizeSentences = false
