@@ -95,6 +95,7 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
     var byKind: [String: [Int]] = [:], byLength: [String: [Int]] = [:], byForm: [String: [Int]] = [:]
     var intact = 0, damaged = 0, added = 0, uneven = 0, lines = 0, perfect = 0, clean = 0, cleanKept = 0
     var wrongs: [String: Int] = [:], lefts: [String: Int] = [:], harms: [String: Int] = [:]
+    var unknownMeant = 0 // mistakes whose intended word the dictionary does not hold: out of reach by design
     func bucket(_ w: String) -> String { w.count <= 3 ? "1-3 letters" : w.count <= 5 ? "4-5 letters" : w.count <= 7 ? "6-7 letters" : "8+ letters" }
     func count(_ a: String, _ b: String, _ column: Int) {
         byKind[kind(a, b), default: [0, 0, 0]][column] += 1
@@ -132,6 +133,7 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
             // Names and other words the engine capitalises are compared without case; apostrophes it adds count as right.
             if words[k] != typed[k] {
                 count(words[k], typed[k], 0)
+                if !engine.isKnown(typed[k]), !engine.isKnown(words[k]) { unknownMeant += 1 }
                 if out[k] == words[k] { count(words[k], typed[k], 1) } else {
                     right = false
                     if out[k] != typed[k] {
@@ -170,6 +172,20 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
     print(String(format: "  sentences with a mistake: %d, came out right: %.1f%%; sentences typed without one: %d, left as typed: %.2f%% (capitals not compared)",
                  lines, 100 * Double(perfect) / Double(max(lines, 1)), clean, 100 * Double(cleanKept) / Double(max(clean, 1))))
     print(String(format: "  sentences whose word count changed (lined up before scoring): %d, words added or split: %d;  %.1f µs per key", uneven, added, seconds * 1e6 / Double(max(keysTyped, 1))))
+    // The release scorecard (docs/BENCHMARKS.md). The benchmark file holds as many sentences with a mistake as
+    // without; people leave about 20 mistakes in every 1,000 words they type, so the two rates are weighed that way.
+    let perThousand = args.firstIndex(of: "--mistakes-per-1000").flatMap { Double(args[$0 + 1]) } ?? 20.2
+    let non = byForm["what was typed is not a word"] ?? [0, 0, 0], real = byForm["what was typed is a word"] ?? [0, 0, 0]
+    func pct(_ a: Int, _ b: Int) -> Double { 100 * Double(a) / Double(max(b, 1)) }
+    let wrongRate = Double(all[2]) / Double(max(all[0], 1)), damageRate = Double(damaged) / Double(max(intact + damaged, 1))
+    print("scorecard (target in brackets):")
+    print(String(format: "  mistakes that are not words, fixed:   %5.1f%%  [90%%]   (%.1f%% of them are words the dictionary does not hold)",
+                 pct(non[1], non[0]), pct(unknownMeant, non[0])))
+    print(String(format: "  mistakes that are real words, fixed:  %5.1f%%  [50%%]   (%.0f%% of all mistakes)", pct(real[1], real[0]), pct(real[0], all[0])))
+    print(String(format: "  wrong changes per 1,000 words typed:  %5.2f   [1.0 or fewer]   (%.2f to mistakes, %.2f to correct words)",
+                 wrongRate * perThousand + damageRate * (1000 - perThousand), wrongRate * perThousand, damageRate * (1000 - perThousand)))
+    print(String(format: "  correct words damaged:                %5.3f%% [0.14%% or less]", 100 * damageRate))
+    print(String(format: "  engine time per key:                  %5.1f µs", seconds * 1e6 / Double(max(keysTyped, 1))))
     if args.contains("--verbose") {
         func top(_ t: [String: Int], _ n: Int) -> String { t.sorted { $0.value > $1.value }.prefix(n).map { "\($0.key) x\($0.value)" }.joined(separator: ", ") }
         print("  most often wrong:", top(wrongs, 40))

@@ -33,6 +33,34 @@ What it does not cover: the mistakes are from 168,000 people, but the sentences 
 copying rather than composing, and mistakes that add or drop a space are left out because the words no longer
 line up.
 
+## The release scorecard
+
+What "ready" means. `sandalphon-eval --real` prints it at the end of every run. Every change to the engine
+reports it on the development half; a release reports it on the half kept unseen.
+
+| | Target | 1.3.0 plus later fixes (development half) |
+|---|---|---|
+| Mistakes that are not words (`teh`, `wokrrd`), fixed | about 90% | 64.9% |
+| Mistakes that are real words (`form` for `from`), fixed | about 50% | 9.1% |
+| Wrong changes per 1,000 words typed | 1 or fewer | 2.36 |
+| Correctly typed words damaged | 0.14% or less | 0.161% |
+| Engine time per key | no slower | 82 µs |
+| Visible glitches in real apps | none | not yet measured |
+
+How the third row is worked out: people leave about 20 mistakes in every 1,000 words they type (20.2 in this
+dataset). A wrong change is either a mistake turned into a different wrong word, or a correct word changed. The
+benchmark file holds as many sentences with a mistake as without, so the two rates are weighed back to what a
+person would meet: today 0.78 wrong changes to mistakes and 1.58 to correct words, per 1,000 words.
+
+What is known about the targets so far:
+
+- **Not-a-word mistakes.** 4% of them are words the dictionary does not hold (names such as `sanaa`), so the
+  ceiling on this data is about 96%.
+- **Real-word mistakes.** These are 28% of all mistakes and need the meaning of the sentence, which counts of
+  neighbouring words do not carry. This is the row that needs a different kind of model.
+- **Damage.** Most of it on this data is a dozen names and informal words that the sentence pool repeats
+  thousands of times (`zou`, `swayne`, `yall`, `oughta`, `milly`). The number is honest, but it moves in steps.
+
 ## Sentences of your own (`SANDALPHON_HELDOUT`)
 
 Any plain-text file, one sentence per line, that the language model was not built from. It is used for the
