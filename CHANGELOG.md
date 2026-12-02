@@ -7,8 +7,8 @@ All notable changes to Sandalphon are recorded here. The format follows
 ## [Unreleased]
 
 ### Added
-- It learns your own repairs: go back and fix the same mistyped word by hand twice, and from then on Sandalphon
-  fixes it for you. Undoing one such fix stops it for good.
+- It learns your own repairs: go back and fix the same mistyped word by hand twice after the same word, and from
+  then on Sandalphon fixes it for you there. Undoing one such fix stops it for good.
 
 ### Changed
 - The Privacy page in Settings says exactly what the learned-words file holds (including undone corrections

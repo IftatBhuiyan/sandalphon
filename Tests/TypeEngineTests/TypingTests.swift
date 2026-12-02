@@ -310,18 +310,18 @@ final class TypingTests: XCTestCase {
         XCTAssertEqual(s.simulate(typing: "check the kalendr today "), "check the kalendr today ")
         // ...but this person goes back and repairs it by hand, twice (after the space, and before it).
         XCTAssertEqual(s.simulate(typing: "check the kalendr \u{8}\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}calendar "), "check the calendar ")
-        XCTAssertEqual(s.simulate(typing: "my kalendr\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}calendar is full "), "my calendar is full ")
+        XCTAssertEqual(s.simulate(typing: "the kalendr\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}calendar is full "), "the calendar is full ")
         // From then on it is done for them.
         XCTAssertEqual(s.simulate(typing: "check the kalendr today "), "check the calendar today ")
-        XCTAssertEqual(s.engine.user.persisted().fixes, ["kalendr": ["calendar": 2]])
+        XCTAssertEqual(s.engine.user.persisted().fixes, ["kalendr": ["the calendar": 2]])
         // Undoing it once stops it for good.
-        XCTAssertEqual(s.simulate(typing: "kalendr \u{8}"), "kalendr ")
+        XCTAssertEqual(s.simulate(typing: "the kalendr \u{8}"), "the kalendr ")
         XCTAssertEqual(s.simulate(typing: "check the kalendr today "), "check the kalendr today ")
         // At the start of a sentence, where the repaired word also gets its capital; and a name keeps its own.
         let c = session()
         // (The first Backspace undoes the capital, the second deletes the space, the rest the letters.)
         for _ in 0..<2 { _ = c.simulate(typing: "mnodya \u{8}\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}monday ") }
-        XCTAssertEqual(c.simulate(typing: "see you on mnodya then "), "See you on Monday then ")
+        XCTAssertEqual(c.simulate(typing: "mnodya then "), "Monday then ")
         // A capitalised word in the middle of a sentence is a name, whatever was learned.
         for _ in 0..<2 { _ = c.simulate(typing: "the kalendr \u{8}\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}calendar ") }
         // (Going back into a word takes back its use, so the mistake never becomes one of the user's own words.)
@@ -332,17 +332,86 @@ final class TypingTests: XCTestCase {
         m.capitalizeSentences = false
         for _ in 0..<3 {
             var buffer = ""
+            m.seed(textBeforeCaret: "")
             for ch in "the kalendr \u{8}\u{8}" { m.type(ch, into: &buffer) }
             m.reset()
             buffer = ""
             for ch in "calendar " { m.type(ch, into: &buffer) }
+            XCTAssertEqual(buffer, "calendar ")
+            XCTAssertTrue(m.engine.user.fixes.isEmpty)
         }
-        XCTAssertTrue(m.engine.user.fixes.isEmpty)
         // Rewriting one word as an unrelated one teaches nothing.
         let t = session()
         t.capitalizeSentences = false
         for _ in 0..<3 { _ = t.simulate(typing: "we went zzqx\u{8}\u{8}\u{8}\u{8}home ") }
         XCTAssertTrue(t.engine.user.fixes.isEmpty)
+    }
+
+    func testOnlyRepairsOfWordsTypedHereAreLearned() {
+        // Text that was already in the field was not typed by this person just now: editing it teaches nothing.
+        let s = session()
+        s.capitalizeSentences = false
+        for _ in 0..<2 {
+            var buffer = "the kalendr"
+            s.seed(textBeforeCaret: buffer)
+            for ch in "\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}calendar " { s.type(ch, into: &buffer) }
+            XCTAssertEqual(buffer, "the calendar ")
+        }
+        XCTAssertTrue(s.engine.user.fixes.isEmpty)
+        // Deleting a word and starting something else with punctuation is not a repair of it.
+        let t = session()
+        t.capitalizeSentences = false
+        for _ in 0..<2 { _ = t.simulate(typing: "the kalendr \u{8}\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}, calendar ") }
+        XCTAssertTrue(t.engine.user.fixes.isEmpty)
+    }
+
+    func testReopenedWordKeepsItsShortcutState() {
+        let s = session()
+        s.capitalizeSentences = false
+        s.shortcuts = ["dar": "EXPANSION"]
+        // Going back into "calendar" and retyping its end is not typing the key "dar" on its own...
+        XCTAssertEqual(s.simulate(typing: "my calendar \u{8}\u{8}\u{8}\u{8}dar "), "my calendar ")
+        // ...but deleting the whole word and typing the key is.
+        XCTAssertEqual(s.simulate(typing: "my calendar \u{8}\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}dar "), "my EXPANSION ")
+    }
+
+    func testOwnRepairsLeaveNamesAndOtherContextsAlone() {
+        let s = session()
+        for _ in 0..<2 {
+            _ = s.simulate(typing: "Aarav \u{8}\u{8}\u{8}\u{8}\u{8}\u{8}Aram ")
+            _ = s.simulate(typing: "we rsync \u{8}\u{8}\u{8}\u{8}\u{8}\u{8}sync ")
+        }
+        // A name typed with its capital, and a word after something other than what it was repaired after.
+        XCTAssertEqual(s.simulate(typing: "Aarav will use rsync today "), "Aarav will use rsync today ")
+        // Where it was learned, the repair is still made.
+        XCTAssertEqual(s.simulate(typing: "we rsync daily "), "We sync daily ")
+    }
+
+    func testUndoingACombinedFixForgetsTheOwnRepair() {
+        let s = session()
+        s.capitalizeSentences = false
+        s.grammarEnabled = false
+        for _ in 0..<2 { _ = s.simulate(typing: "an kalendr \u{8}\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}calendar ") }
+        s.grammarEnabled = true
+        XCTAssertEqual(s.simulate(typing: "an kalendr "), "a calendar ")
+        XCTAssertEqual(s.simulate(typing: "an kalendr \u{8}"), "an kalendr ")
+        s.grammarEnabled = false
+        XCTAssertEqual(s.simulate(typing: "an kalendr "), "an kalendr ")
+    }
+
+    func testRepairAtSentenceStartTakesBackTheTypo() {
+        let c = session()
+        // (The first Backspace undoes the capital, the second deletes the space, the rest the letters.)
+        for _ in 0..<2 { _ = c.simulate(typing: "mnodya \u{8}\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}monday ") }
+        XCTAssertEqual(c.engine.user.count("mnodya"), 0)
+        XCTAssertEqual(c.engine.user.bigramCount(Lexicon.startToken, "mnodya"), 0)
+        XCTAssertEqual(c.simulate(typing: "mnodya then "), "Monday then ")
+    }
+
+    func testReopenedFirstWordKeepsTheFieldStartSetting() {
+        let s = session()
+        s.capitalizeFieldStart = false
+        XCTAssertEqual(s.simulate(typing: "hello \u{8} "), "hello ")
     }
 
     func testOldLearnedFilesStillLoad() throws {

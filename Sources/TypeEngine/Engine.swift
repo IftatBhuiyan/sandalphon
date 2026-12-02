@@ -361,8 +361,10 @@ public final class Engine {
         // A capitalised unknown word in the middle of a sentence is almost always a name.
         if pattern == .capitalized, let prev = ctx.prev, prev != Lexicon.startToken { return nil }
         // A change this person has made by hand at least twice ("improt" -> "import") is made for them, written
-        // the way that word is written ("mnodya" -> "Monday").
-        if let own = user.personalFix(lower), !Engine.neverSubstitute.contains(own) {
+        // the way that word is written ("mnodya" -> "Monday"). Only after the word it was made after, and never
+        // to a word typed with a capital: "rsync" repaired to "sync" in one place is still rsync in another.
+        if pattern == .lower, let prev = ctx.prev, let own = user.personalFix(lower, after: prev),
+           !Engine.neverSubstitute.contains(own) {
             let shown = lexicon.index[own].map { lexicon.displayForm($0) } ?? own
             return differing(pattern.apply(to: shown), from: typed)
         }
@@ -834,14 +836,19 @@ public final class Engine {
         return share < 0.12
     }
 
-    /// The user went back and changed `typed` to `word` themselves. Remembered when it looks like the repair of
-    /// a slip: `typed` is not a word, `word` is one, and the two are close.
-    public func learnOwnFix(typed: String, word: String) {
+    /// The user went back and changed `typed` to `word` themselves, after the word `prev`. Remembered when it looks
+    /// like the repair of a slip: `typed` is not a word, `word` is one, and the two are close.
+    public func learnOwnFix(typed: String, word: String, after prev: String) {
         let a = normalize(typed), b = normalize(word)
         guard a != b, a.count >= 3, b.count >= 2, a.count <= 24, b.count <= 24, !isKnown(a), isKnown(b),
               !user.keep.contains(a), let ta = encode(a), let tb = encode(b),
               abs(ta.count - tb.count) <= 2, Engine.distance(ta, tb) <= 2 else { return }
-        user.observeFix(typed: a, word: b)
+        user.observeFix(typed: a, word: b, after: prev)
+    }
+
+    /// The user undid a fix of `typed` that may have been one of their own repairs: stop making it.
+    public func forgetOwnFix(_ typed: String) {
+        user.forgetFix(normalize(typed))
     }
 
     /// Plain Damerau-Levenshtein distance (each edit costs 1), capped use only: small inputs.

@@ -20,8 +20,9 @@ public final class UserModel: Codable {
     public var total: Int = 0
     public private(set) var dirty = false
 
-    /// Corrections the user made by hand: a mistyped word -> what they changed it to -> how many times.
-    /// Once the same change has been made twice, Sandalphon makes it for them.
+    /// Corrections the user made by hand: a mistyped word -> the word before it and what they changed it to
+    /// ("the calendar") -> how many times. Once the same change has been made twice after the same word,
+    /// Sandalphon makes it for them there. (The "" entry counts repairs too few to keep, see `persisted`.)
     public var fixes: [String: [String: Int]] = [:]
 
     enum CodingKeys: String, CodingKey { case words, bigrams, trigrams, keep, casing, total, fixes }
@@ -40,19 +41,22 @@ public final class UserModel: Codable {
         fixes = try c.decodeIfPresent([String: [String: Int]].self, forKey: .fixes) ?? [:]
     }
 
-    /// The user changed `typed` to `word` by hand.
-    func observeFix(typed: String, word: String) {
+    /// The user changed `typed`, which followed `prev`, to `word` by hand.
+    func observeFix(typed: String, word: String, after prev: String) {
         guard fixes.count < 5000 || fixes[typed] != nil else { return }
-        fixes[typed, default: [:]][word, default: 0] += 1
+        fixes[typed, default: [:]][prev + " " + word, default: 0] += 1
         dirty = true
     }
 
-    /// What the user has changed `typed` to at least twice, and far more often than to anything else.
-    func personalFix(_ typed: String) -> String? {
-        guard let options = fixes[typed], let best = options.filter({ !$0.key.isEmpty }).max(by: { $0.value < $1.value }),
+    /// What the user has changed `typed` to at least twice after `prev`, and far more often than to anything
+    /// else anywhere.
+    func personalFix(_ typed: String, after prev: String) -> String? {
+        let lead = prev + " "
+        guard let options = fixes[typed],
+              let best = options.filter({ $0.key.hasPrefix(lead) }).max(by: { $0.value < $1.value }),
               best.value >= 2 else { return nil }
         let others = options.values.reduce(0, +) - best.value
-        return best.value >= 2 * max(others, 1) || others == 0 ? best.key : nil
+        return best.value >= 2 * max(others, 1) || others == 0 ? String(best.key.dropFirst(lead.count)) : nil
     }
 
     /// The user undid a fix of `typed`: stop making it.

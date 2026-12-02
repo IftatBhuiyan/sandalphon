@@ -13,7 +13,7 @@ the most important thing about it.
 - To fit corrections to how you write, it keeps one file,
   `~/Library/Application Support/Sandalphon/user.json`, with: words and short phrases (up to three words) you
   have used more than once, with their counts; words or phrases whose correction you undid, so they are left
-  alone; a mistyped word and what you changed it to, once you have made the same repair by hand twice; and the names from your Mac account, so they are never "corrected". Something typed only once is not
+  alone; a mistyped word, the word before it and what you changed it to, once you have made the same repair by hand twice; and the names from your Mac account, so they are never "corrected". Something typed only once is not
   saved. The file is readable only by your account, excluded from Time Machine, and can be inspected or erased
   from Settings › Privacy.
 - Text shortcuts you create in Settings › Shortcuts are stored in
