@@ -21,11 +21,16 @@ final class UserModelTests: XCTestCase {
         m.casing["zorblat"] = "Zorblat"
         m.observe(word: "zorblat", context: [])
         // Typed twice: kept.
-        for _ in 0..<2 { m.observe(word: "omw", context: ["im"]) }
+        for _ in 0..<2 {
+            m.observe(word: "im", context: [])
+            m.observe(word: "omw", context: ["im"])
+        }
+        // Twice after a word that was only in the field, never typed: that word does not reach the disk either.
+        for _ in 0..<2 { m.observe(word: "omw", context: ["merovelle"]) }
         m.markKept("teh")
 
         let saved = try roundTrip(m)
-        XCTAssertEqual(saved.words, ["omw": 2])
+        XCTAssertEqual(saved.words, ["im": 2, "omw": 4])
         XCTAssertEqual(saved.bigrams, ["im": ["omw": 2]])
         XCTAssertTrue(saved.trigrams.isEmpty)
         XCTAssertTrue(saved.casing.isEmpty)

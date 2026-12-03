@@ -47,8 +47,9 @@ you get    I got it from the store yesterday. It's an amazing place, you should 
   as it is still close to the caret and the field still reads as expected; the menu bar menu lists the last ten.
   A correction too far back to change safely is still remembered, and either way the word is left alone in
   future. The list lives in memory only.
-- **Learns how you write.** Words and short phrases you use more than once, kept in one file on your Mac that you
-  can read or erase.
+- **Learns how you write.** Words and short phrases you use more than once, and your own repairs: finish a word,
+  go back into it with Delete and retype it, the same way after the same word twice, and from then on it is
+  fixed for you there. Kept in one file on your Mac that you can read or erase.
 - **Text shortcuts.** Type `;addr` and a space and it becomes your address. Add them in Settings › Shortcuts;
   Delete straight after puts the shortcut back.
 - **Knows when to stay out.** It is off in terminals, code editors and password managers by default, ignores
@@ -78,8 +79,11 @@ Sandalphon sees every key you press, so this matters more than any feature:
 - Everything runs on your Mac. What you type never leaves the machine, and no record of your typing is kept:
   no transcript and no keystroke log.
 - To fit corrections to how you write, it keeps one file of: words and short phrases (up to three words) you
-  have used more than once; words or phrases whose correction you undid, so they are left alone; and the names
-  from your Mac account, so they are never "corrected". Something typed only once is not saved. The file is
+  have typed more than once; words or phrases whose correction you undid, so they are left alone; repairs you
+  made by hand twice the same way, each saved as the mistyped word, what you changed it to and the word you
+  typed just before it (only if that is a dictionary word you have typed more than once; otherwise nothing is
+  saved); and the names from your Mac account, so they are never "corrected". Apart from a word whose
+  correction you undid, something typed only once is not saved. The file is
   readable only by your account, excluded from Time Machine, and can be inspected or erased from
   Settings › Privacy.
 - Secure password fields are invisible to it: macOS withholds their keys from every app. A field that shows a
