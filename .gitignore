@@ -11,3 +11,4 @@ DerivedData/
 *.key
 .env
 .build-wasm/
+__pycache__/

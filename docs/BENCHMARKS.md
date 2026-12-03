@@ -57,8 +57,44 @@ Keep `LEARN_DIR` outside the repository too.
 
 Without the file the engine uses the hand-set costs built into `Sources/TypeEngine/KeyboardModel.swift`. With
 it, a left-out letter costs about half as much, so how far the search reaches (`learnedReach` there) is set
-lower to match, and so is the limit for changing a word of four to seven letters outright (0.9 instead of 0.96). Costs for stray letters are learned as well (`--extra`) but did worse than the hand-set ones
+lower to match, except for words of four letters (1.0 instead of 1.1, re-checked after the wider language data
+and the limits for everyday slips), and so is the limit for changing a word of four to seven letters outright (0.9
+instead of 0.96). Two letters taking turns ("uhuh") are left alone, since a stray first key is cheaper too. Costs for stray letters are learned as well (`--extra`) but did worse than the hand-set ones
 and are left out.
+
+## The release scorecard
+
+What "ready" means. `sandalphon-eval --real` prints it at the end of every run. Every change to the engine
+reports it on the development half; a release reports it on the half kept unseen.
+
+| | Target | 1.3.0 plus later fixes (development half) |
+|---|---|---|
+| Mistakes that are not words (`teh`, `wokrrd`), fixed | about 90% | 65.2% |
+| Mistakes that are real words (`form` for `from`), fixed | about 50% | 9.9% |
+| Wrong changes per 1,000 words typed | 1 or fewer | 1.78 |
+| Correctly typed words damaged | 0.14% or less | 0.103% |
+| Engine time per key | no slower | 64 to 82 µs between runs on the same Mac |
+| Visible glitches in real apps | none | not yet measured |
+
+How the third row is worked out: people leave about 20 mistakes in every 1,000 words they type (20.2 in this
+dataset). A wrong change is a mistake turned into a different wrong word, a correct word changed, or a word
+added or split (charged to the mistake when the sentence has one, once). The figure is only given when the
+run holds both kinds of sentence. The benchmark file holds as many sentences with a mistake as without, but in real typing only
+about an eighth of correct words (12.6%) sit in a sentence that has a mistake, and those are damaged more often.
+So the rates are weighed back to what a person would meet: today 0.70 wrong changes to mistakes and 1.08 to
+correct words, per 1,000 words. `--mistakes-per-1000` and `--correct-words-beside-a-mistake` change the two
+weights. The fourth row is the plain rate over the file as it is mixed, kept so it can be compared with earlier
+releases.
+
+What is known about the targets so far:
+
+- **Not-a-word mistakes.** For 4% of them the word that was meant is not in the dictionary (names such as
+  `sanaa`). That is a measure of coverage, not a limit: the engine already leaves most such words alone.
+- **Real-word mistakes.** These are 28% of all mistakes. Counts of neighbouring words fix 10% of them; the rest
+  mostly turn on the meaning of the sentence. Whether a model that reads the whole sentence reaches 50% is not
+  yet measured.
+- **Damage.** Most of it on this data is a dozen names and informal words that the sentence pool repeats
+  thousands of times (`zou`, `swayne`, `yall`, `oughta`, `milly`). The number is honest, but it moves in steps.
 
 ## Sentences of your own (`SANDALPHON_HELDOUT`)
 

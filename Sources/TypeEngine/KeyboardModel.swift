@@ -10,6 +10,14 @@ struct KeyboardModel {
     let transposition: Float
     /// A wrong or stray first letter costs this many times more: people rarely miss the start of a word.
     let firstLetterMultiplier: Float
+    /// A letter typed too early: the cost of that stray key in the middle of a word, at its start, and how
+    /// many letters ahead its real place may be.
+    static var early: Float = ProcessInfo.processInfo.environment["SANDALPHON_EARLY"].flatMap(Float.init) ?? 0.6
+    static var earlyFirst: Float = ProcessInfo.processInfo.environment["SANDALPHON_EARLY_FIRST"].flatMap(Float.init) ?? 0.84
+    /// The longest word it is looked for in. In a longer one a repeated letter a few places on is ordinary
+    /// spelling ("alate", "preprint").
+    static let earlyMax = 4
+    static var earlyReach: Int = ProcessInfo.processInfo.environment["SANDALPHON_EARLY_REACH"].flatMap(Int.init) ?? 3
 
     /// sub[intended * 27 + typed]
     let sub: [Float]
@@ -28,7 +36,11 @@ struct KeyboardModel {
     /// The learned costs make a left-out letter about half as dear, so the same reach would take in three
     /// of them where it took one, and the search would be twice as slow for nothing. Tuned with the costs.
     /// The longest words keep theirs: they are rare, and they are the ones typed with three slips at once.
-    static let learnedReach: [Float] = [0.5, 0.76, 0.76, 0.9, 1.2, 1.5, 2.05, 2.4]
+    /// Four letters reach further: more near words found means fewer certain enough to change outright, and with
+    /// the language data and limits of #39 and #43, 1.0 instead of 0.9 left 342 correct words damaged on the
+    /// development sentences instead of 499, fixing slightly more. Two and three letters reach just far enough
+    /// for a neighbouring key on the common letters ("bht", "but"), which the word before can then support.
+    static let learnedReach: [Float] = [0.5, 0.78, 0.78, 1.0, 1.2, 1.5, 2.05, 2.4]
     /// True when the costs came from `typing_costs.txt`.
     let learned: Bool
 
@@ -124,7 +136,7 @@ struct KeyboardModel {
     }
 
     /// Cost of each typed character being a stray extra keypress.
-    func extraCosts(_ t: [UInt8]) -> [Float] {
+    func extraCosts(_ t: [UInt8], early: Bool = false) -> [Float] {
         var out = [Float](repeating: 0, count: t.count)
         for j in 0..<t.count {
             var kind = 2
@@ -135,8 +147,22 @@ struct KeyboardModel {
             }
             out[j] = extraTable[kind * alphabetSize + Int(t[j])]
             if j == 0 { out[j] *= firstLetterMultiplier }
+            // A letter typed too early: the finger for a letter that is coming up gets there first ("ihim").
+            let ahead = (j + 2 < t.count && t[j] == t[j + 2]) || (KeyboardModel.earlyReach >= 3 && j + 3 < t.count && t[j] == t[j + 3])
+            // Letters taking turns ("uhuh", "ahaha") are meant.
+            let turns = (j + 3 < t.count && t[j] == t[j + 2] && t[j + 1] == t[j + 3]) || (j > 0 && j + 2 < t.count && t[j] == t[j + 2] && t[j - 1] == t[j + 1])
+            if early, t.count <= KeyboardModel.earlyMax, ahead, !turns, (j == 0 || t[j] != t[j - 1]), j + 1 < t.count, t[j] != t[j + 1] {
+                let c = j == 0 ? KeyboardModel.earlyFirst : KeyboardModel.early
+                if c < out[j] { out[j] = c }
+            }
         }
         return out
+    }
+
+    /// Whether `t` holds a key that `extraCosts` would take for a letter typed too early.
+    func typedEarly(_ t: [UInt8]) -> Bool {
+        let plain = extraCosts(t), early = extraCosts(t, early: true)
+        return zip(plain, early).contains { $0 != $1 }
     }
 
     /// Largest total cost we are willing to consider for a typed word of this length.

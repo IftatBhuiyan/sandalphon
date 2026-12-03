@@ -6,6 +6,15 @@ All notable changes to Sandalphon are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+- It learns your own repairs: finish a word, go back into it with Delete and retype it, the same way after the
+  same dictionary word twice, and from then on Sandalphon fixes it for you there (not on Return, and not once
+  you leave the word as typed). Undoing one such fix stops it for good.
+
+### Fixed
+- A phrase is saved to the learned-words file only when each of its words is saved too.
+- A word that was already in the field is no longer learned when all you typed after it was a space.
+
 ### Changed
 - What each typing slip costs is now learned from real typing (the 136M Keystrokes dataset, aggregate
   statistics only, with the authors' permission) instead of set by hand. A left-out letter turns out to be far

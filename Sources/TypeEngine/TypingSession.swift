@@ -77,6 +77,11 @@ public final class TypingSession {
     private var lastCorrection: (original: String, replacement: String, delimiter: String, shortcut: Bool)?
     /// Everything typed since the last whitespace, punctuation included, for matching shortcut keys.
     private var rawToken = ""
+    /// A finished word typed here that the user has gone back into with Backspace, and the word typed here just
+    /// before it (or the start of a sentence). If they turn "kalendr" into "calendar" and finish it, that repair
+    /// is learned. Dropped at the next whitespace or punctuation, on deleting past the word's start, and whenever
+    /// the caret or focus moves.
+    private var reworked: (typed: String, prev: String)?
     /// The word that was finished by a semicolon, while the next word is being typed right after it.
     private var semicolonStem: String?
     private var semicolonTail = ""
@@ -119,6 +124,10 @@ public final class TypingSession {
         var text: String
         let typed: String
         let left: [String]
+        /// Whether it was the first word in the field, and what stood before it in its token as typed (a quote,
+        /// say; nil if that is not known), for when it is opened again.
+        let fieldStart: Bool
+        let lead: String?
         var looks = 0
     }
     private var doc = ""
@@ -158,7 +167,9 @@ public final class TypingSession {
 
     /// Caret moved, focus changed, or a shortcut ran: forget everything.
     public func reset() {
+        reworked = nil
         word = ""
+        wordFromField = false
         extraSpaceDropped = false
         context = []
         suggestions = []
@@ -203,6 +214,7 @@ public final class TypingSession {
             dirty = false
         } else if token.count < 30 && token.allSatisfy({ $0.isLetter || $0 == "'" }) {
             word = String(token)
+            wordFromField = true
         } else {
             dirty = true
         }
@@ -226,6 +238,7 @@ public final class TypingSession {
 
     /// A letter or in-word apostrophe (`.word`), or any other non-delimiter character (`.other`).
     public func character(_ ch: Character) {
+        wordFromField = false
         lastCorrection = nil
         extraSpaceDropped = false
         if !rawTokenBroken, rawToken.count < 64 { rawToken.append(ch) }
@@ -242,6 +255,7 @@ public final class TypingSession {
             }
             if !dirty { word.append(ch) } else if context == [Lexicon.startToken] { context = [] }
         } else {
+            reworked = nil   // "(calendar" is something new, not a repair
             semicolonStem = nil
             semicolonTail = ""
             if context == [Lexicon.startToken], !(word.isEmpty && !dirty && TypingSession.openers.contains(ch)) { context = [] }
@@ -258,6 +272,9 @@ public final class TypingSession {
 
     /// Space, newline or closing punctuation. A non-nil result must be applied instead of the key itself.
     public func delimiter(_ ch: Character) -> Edit? {
+        // A repair ends here, whether or not a word was finished to complete it.
+        let repairing = reworked
+        reworked = nil
         let stemBeforeSemicolon = semicolonStem, lettersAfter = semicolonTail
         semicolonStem = nil   // set again below if this delimiter is itself a semicolon
         semicolonTail = ""
@@ -276,6 +293,7 @@ public final class TypingSession {
         let isSpace = ch == " " || ch == "\t"
         doubleSpaceCandidate = nil
         if let e = expandShortcut(before: ch) { return e }
+        let lead = rawTokenBroken || !rawToken.hasSuffix(word) ? nil : String(rawToken.dropLast(word.count))
         if ch.isWhitespace {
             rawToken = ""
             rawTokenBroken = false
@@ -317,7 +335,12 @@ public final class TypingSession {
             edit = Edit(deleteCount: typed.count, insert: mended, repostKey: true)
             if !ch.isNewline { lastCorrection = (typed, mended, String(ch), false) }
             // The stem was learned as a word at the semicolon; it is the whole word that was typed.
-            if learningEnabled { engine.relearn(from: stem, to: mended, context: context) }
+            // (A stem that was only read from the field was not learned, so there is nothing of it to take back.)
+            if learningEnabled {
+                if lastCommitFromField { engine.learn(word: mended, context: context) }
+                else { engine.relearn(from: stem, to: mended, context: context) }
+            }
+            lastCommitFromField = false
             context.append(normalize(mended))
             if context.count > 3 { context.removeFirst(context.count - 3) }
             committed = mended
@@ -327,12 +350,20 @@ public final class TypingSession {
             rawTokenBroken = !ch.isWhitespace
         } else if !word.isEmpty && !dirty {
             var final = word
+            var heldBack = false
             if autocorrectEnabled {
                 // Spelling: normally already worked out while the word was being typed.
                 // Before a semicolon, a stem that only exists with an apostrophe ("couldn", "didn") is left alone:
                 // the semicolon may be a slip for the apostrophe, settled when the next word is finished.
                 let awaitsApostrophe = ch == ";" && engine.startsContraction(word) && !engine.isKnown(normalize(word))
-                if !awaitsApostrophe, let fix = analysed ? pendingFix : engine.autocorrection(for: word, context: context) { final = fix }
+                if !awaitsApostrophe {
+                    let fix = analysed ? pendingFix : engine.autocorrection(for: word, context: context)
+                    // On Return, which may send the text, a fix the user taught it could not be undone: leave
+                    // those out.
+                    let safe = ch.isNewline ? engine.autocorrection(for: word, context: context, ownFixes: false) : fix
+                    heldBack = safe != fix
+                    if let safe { final = safe }
+                }
                 // Capital at the start of a sentence.
                 if capitalizeSentences, context == [Lexicon.startToken], !(atFieldStart && !capitalizeFieldStart),
                    let first = final.first, first.isLowercase, final.dropFirst().allSatisfy({ !$0.isUppercase }) {
@@ -371,11 +402,17 @@ public final class TypingSession {
                 doc += final
             }
             if !replacedPrevious, let start = wordStart, !final.contains(" "), start + final.count == doc.count {
-                spans.append(Span(start: start, text: final, typed: word, left: left))
+                spans.append(Span(start: start, text: final, typed: word, left: left, fieldStart: atFieldStart, lead: lead))
                 retroDue = true
             }
             if replacedPrevious, !context.isEmpty { context.removeLast() }
+            // The user's own repair of a word they had typed: learn it, unless we made the change ourselves.
+            if let r = repairing, learningEnabled, final.lowercased() == word.lowercased(), !replacedPrevious {
+                engine.learnOwnFix(typed: r.typed, word: word, after: r.prev)
+            }
             commit(final)
+            // A word left standing only because its fix was held back is not one the user chose to keep.
+            if heldBack, learningEnabled, !replacedPrevious { engine.unlearn(word: final, context: left) }
             committed = final
             atFieldStart = false
         }
@@ -489,28 +526,83 @@ public final class TypingSession {
         }
         if let lc = lastCorrection, word.isEmpty {
             lastCorrection = nil
-            if learningEnabled { engine.keep(word: lc.original) }
+            // Undoing a mere capital says nothing about the spelling, so the word is not frozen as typed.
+            let onlyCapital = lc.replacement.lowercased() == lc.original.lowercased()
+            if learningEnabled, !onlyCapital {
+                engine.keep(word: lc.original)
+                // A two-word fix ("an kalendr" -> "a calendar") may have spelled its second word the user's way.
+                if let typed = lc.original.split(separator: " ").last, typed != Substring(lc.original) {
+                    engine.forgetOwnFix(String(typed))
+                }
+            }
             if let i = history.lastIndex(where: { $0.replacement == lc.replacement && $0.original == lc.original }) {
                 history.remove(at: i)
                 historyVersion &+= 1
             }
             let parts = lc.replacement.split(separator: " ").count
             context.removeLast(min(parts, context.count))
+            // What was put there is no longer in the text, so its use is taken back; that covers the same word
+            // again, only without its capital, which would otherwise be counted twice.
+            if learningEnabled, !lastCommitFromField {
+                var before = context
+                for part in lc.replacement.split(separator: " ") {
+                    engine.unlearn(word: String(part), context: before)
+                    before.append(normalize(String(part)))
+                }
+            }
+            // A word that was only read from the field stays unlearned when its correction is undone.
+            wordFromField = lastCommitFromField
             commit(lc.original)
             dirty = lc.delimiter != " "
             afterSpace = lc.delimiter == " "
+            // Only the capital changes, so the word stays where it is, open to Backspace like any other.
+            var same = spans.last
+            if !onlyCapital || same?.text != lc.replacement
+                || (same.map { $0.start + $0.text.count + lc.delimiter.count } ?? -1) != doc.count { same = nil }
             docRemove(lc.replacement.count + lc.delimiter.count)
             doc += lc.original + lc.delimiter
+            if var span = same {
+                span.text = lc.original
+                spans.append(span)
+            }
             refresh()
             return Edit(deleteCount: lc.replacement.count + lc.delimiter.count,
                         insert: lc.original + lc.delimiter, repostKey: false)
         }
         lastCorrection = nil
         if !rawToken.isEmpty { rawToken.removeLast() }
+        if word.isEmpty { reworked = nil }   // deleting past the start of the word: not a repair of it
         if !word.isEmpty {
             word.removeLast()
             docRemove(1)
             refresh()
+        } else if !dirty, let last = spans.last, last.start + last.text.count + 1 == doc.count, doc.last == " " {
+            // Backspacing over the space after a finished word, to go back into it. The session knows exactly
+            // what stands there, so it carries on without having to ask the app: the word is open again.
+            docRemove(1)
+            spans.removeLast()
+            word = last.text
+            wordStart = last.start
+            atFieldStart = last.fieldStart
+            // What now stands before the caret, as typed, for matching shortcut keys.
+            rawToken = last.lead.map { $0 + last.text } ?? ""
+            rawTokenBroken = last.lead == nil
+            if context.last == normalize(last.text) { context.removeLast() }
+            // It was not what they meant: take back the use, as it was counted.
+            if learningEnabled { engine.unlearn(word: last.text, context: last.left) }
+            // A repair of it is learned only after a word typed here just before it, or at a sentence start:
+            // nothing that was already in the field is kept.
+            if last.left.last == Lexicon.startToken {
+                reworked = (last.text, Lexicon.startToken)
+            } else if let before = spans.last, before.start + before.text.count + 1 == last.start,
+                      doc.dropFirst(before.start + before.text.count).first == " ",
+                      normalize(before.text) == last.left.last {
+                reworked = (last.text, normalize(before.text))
+            }
+            retroPending = nil
+            retroConfirmed = false
+            refresh()
+            return nil
         } else {
             suggestions = []
             clearRun()
@@ -526,6 +618,7 @@ public final class TypingSession {
         let text = suggestions[index].text
         let edit = Edit(deleteCount: word.count, insert: text + " ", repostKey: false)
         rawToken = ""
+        reworked = nil
         extraSpaceDropped = false
         commit(text)
         docRemove(word.count)
@@ -718,7 +811,12 @@ public final class TypingSession {
         guard let index = found else { return nil }
         let inReach = revertTail(history[index].id) != nil
         let entry = history[index]
-        if learningEnabled { engine.keep(word: entry.typed) }
+        if learningEnabled {
+            engine.keep(word: entry.typed)
+            if let typed = entry.typed.split(separator: " ").last, typed != Substring(entry.typed) {
+                engine.forgetOwnFix(String(typed))
+            }
+        }
         history.remove(at: index)
         historyVersion &+= 1
         if lastCorrection?.replacement == entry.replacement { lastCorrection = nil }
@@ -730,6 +828,10 @@ public final class TypingSession {
         // Keep the look-back bookkeeping in step: the word there is now the original, as typed.
         if let i = spans.firstIndex(where: { $0.start == start }) {
             let old = spans[i].text
+            // What stands there now is what was typed: count that, where the replacement was counted.
+            if learningEnabled, !entry.original.contains(" ") {
+                engine.relearn(from: old, to: entry.original, context: spans[i].left)
+            }
             spans[i].text = entry.original
             spans[i].looks = 9
             let after = spans.count - 1 - i
@@ -780,11 +882,19 @@ public final class TypingSession {
 
     // MARK: - Internals
 
+    /// The word in progress is as it was read from the field: no letter of it was typed here, so finishing it
+    /// (a space after a word someone else wrote) is not this person using the word.
+    private var wordFromField = false
+    /// Whether the word committed last was such a word.
+    private var lastCommitFromField = false
+
     private func commit(_ text: String) {
         for part in text.split(separator: " ") {
-            if learningEnabled { engine.learn(word: String(part), context: context) }
+            if learningEnabled, !wordFromField { engine.learn(word: String(part), context: context) }
             context.append(normalize(String(part)))
         }
+        lastCommitFromField = wordFromField
+        wordFromField = false
         if context.count > 3 { context.removeFirst(context.count - 3) }
     }
 

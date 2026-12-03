@@ -78,6 +78,11 @@ public final class Engine {
     /// under the stricter conditions in `decide`. Set SANDALPHON_SEVERAL_SLIPS=0 for the old behaviour.
     var severalSlips: Float = env("SANDALPHON_SEVERAL_SLIPS") ?? 1.9
     var severalSlipsPerLetter: Float = 0.2
+    /// Four to seven letters with two slips at once ("wokrrd"), under the same stricter conditions.
+    var midSlips: Float = env("SANDALPHON_MID_SLIPS") ?? 1.2
+    var midSlipsFrom: Int = 5
+    var midSlipsMargin: Float = 2
+    var midSlipsCommon: Float = -12
     /// Two or three letters that are not a word: how far the fix may be when the word before supports it, how
     /// often that pair must have been seen, and how common the fix must be. SANDALPHON_TINY_CTX=0 switches it off.
     var tinyWithContext: Float = env("SANDALPHON_TINY_CTX") ?? 0.95
@@ -224,7 +229,7 @@ public final class Engine {
 
     /// Walks the trie computing a weighted Damerau-Levenshtein distance between each vocabulary word
     /// (what was meant) and `t` (what was typed). In prefix mode, matches trie prefixes instead of whole words.
-    private func fuzzy(_ t: [UInt8], maxCost: Float, prefixMode: Bool) -> [Match] {
+    private func fuzzy(_ t: [UInt8], maxCost: Float, prefixMode: Bool, early: Bool = false) -> [Match] {
         let n = t.count
         guard n > 0 else { return [] }
         let lex = lexicon
@@ -237,7 +242,7 @@ public final class Engine {
         defer { rows.deallocate() }
         let tChar = lex.tChar, tFirst = lex.tFirst, tNext = lex.tNext, tWord = lex.tWord
         let transposition = keyboard.transposition, firstLetter = keyboard.firstLetterMultiplier
-        let extra = keyboard.extraCosts(t)
+        let extra = keyboard.extraCosts(t, early: early)
         for j in 1...n { rows[j] = rows[j - 1] + extra[j - 1] }
         var out: [Match] = []
         let sub = keyboard.sub, omitTable = keyboard.omitTable
@@ -298,10 +303,10 @@ public final class Engine {
     // MARK: - Corrections
 
     /// Ranked corrections for a finished word, best first. Does not include the typed word itself.
-    func corrections(lower: String, t: [UInt8], ctx: Ctx) -> [Candidate] {
+    func corrections(lower: String, t: [UInt8], ctx: Ctx, early: Bool = false) -> [Candidate] {
         let n = t.count
         var out: [Candidate] = []
-        for m in fuzzy(t, maxCost: keyboard.maxCost(length: n), prefixMode: false) {
+        for m in fuzzy(t, maxCost: keyboard.maxCost(length: n), prefixMode: false, early: early) {
             let w = lexicon.words[Int(m.word)]
             if w == lower { continue }
             let score = gamma * log(probability(w, m.word, ctx)) - alpha * m.cost
@@ -338,7 +343,7 @@ public final class Engine {
     /// Decides whether `typed` should be replaced outright. `cands` receives the ranked corrections if they
     /// were computed along the way, so callers do not search twice.
     private func decide(typed: String, lower: String, t: [UInt8], pattern: CasePattern, ctx: Ctx,
-                        cands: inout [Candidate]?) -> String? {
+                        cands: inout [Candidate]?, ownFixes: Bool = true) -> String? {
         if pattern == .mixed || pattern == .upper { return nil }
         if user.keep.contains(lower) { return nil }
         if let fixed = overrides[lower] {
@@ -369,10 +374,37 @@ public final class Engine {
         if afterTitle { return differing(CasePattern.capitalized.apply(to: lower), from: typed) }
         // A capitalised unknown word in the middle of a sentence is almost always a name.
         if pattern == .capitalized, let prev = ctx.prev, prev != Lexicon.startToken { return nil }
+        // A change this person has made by hand at least twice ("improt" -> "import") is made for them, written
+        // the way that word is written ("mnodya" -> "Monday"). Only after the word it was made after, never to a
+        // word typed with a capital, and only while they have not left the word standing as their own: "rsync"
+        // repaired to "sync" in one place is still rsync in another.
+        if ownFixes, pattern == .lower, user.count(lower) == 0, let prev = ctx.prev,
+           let own = user.personalFix(lower, after: prev),
+           !Engine.neverSubstitute.contains(own) {
+            let shown = lexicon.index[own].map { lexicon.displayForm($0) } ?? own
+            return differing(pattern.apply(to: shown), from: typed)
+        }
 
-        let list = corrections(lower: lower, t: t, ctx: ctx)
+        if let fix = judge(typed: typed, lower: lower, t: t, pattern: pattern, ctx: ctx, early: false, cands: &cands) { return fix }
+        // A letter typed too early ("ihim", "ethe") is a second reading, tried only when the ordinary one finds
+        // nothing to fix: it may add a correction, never change one ("ucut" stays "uncut").
+        guard t.count <= KeyboardModel.earlyMax, keyboard.typedEarly(t) else { return nil }
+        // (If this reading is turned down too, the suggestions stay those of the ordinary one.)
+        var second: [Candidate]?
+        guard let fix = judge(typed: typed, lower: lower, t: t, pattern: pattern, ctx: ctx, early: true, cands: &second) else { return nil }
+        cands = second
+        return fix
+    }
+
+    /// The best correction for a word that is not a word, if it is certain enough to make outright.
+    private func judge(typed: String, lower: String, t: [UInt8], pattern: CasePattern, ctx: Ctx, early: Bool,
+                       cands: inout [Candidate]?) -> String? {
+        let list = corrections(lower: lower, t: t, ctx: ctx, early: early)
         cands = list
         guard let best = list.first, !Engine.neverSubstitute.contains(best.key) else { return nil }
+        // Two letters taking turns ("uhuh", "ahaha") are meant. (The learned cost of a stray first key is low enough
+        // to read "uhuh" as "huh".)
+        if t.count >= 4, t[0] != t[1], (2..<t.count).allSatisfy({ t[$0] == t[$0 - 2] }) { return nil }
         // Changing a word outright takes more certainty than suggesting: about one real slip for ordinary
         // words, and only a trivial slip if the replacement is itself an uncommon word. This is what keeps
         // names and jargon ("priya") from being turned into the nearest dictionary word ("pray").
@@ -382,8 +414,9 @@ public final class Engine {
         // at all: a rare but real word ("abiogenesis") is made of ordinary letter runs, a slip is not.
         // (The search itself stops at `KeyboardModel.maxCost(length:)`; looking further cost a quarter more time per
         // word for no measurable gain.)
-        let limit = t.count >= 8 && severalSlips > 0
+        var limit = t.count >= 8 && severalSlips > 0
             ? max(usual, severalSlips + severalSlipsPerLetter * Float(t.count - 8)) : usual
+        if t.count >= midSlipsFrom, t.count <= 7, midSlips > usual { limit = midSlips }
         if t.count <= 3, best.cost > limit {
             // Two or three letters that are not a word ("te", "yu", "wrk"). On their own they could be anything,
             // an abbreviation as easily as a slip. They are fixed only when the word before points to one very
@@ -393,9 +426,27 @@ public final class Engine {
                   lexicon.logP[Int(bi)] > tinyCommon,
                   let seen = lexicon.conv2[Lexicon.key(b, bi)], seen >= tinyPair else { return nil }
         } else if best.cost > limit { return nil }
-        if best.cost > usual, t.count >= 8 {
-            if list.count > 1, best.score - list[1].score < margin * 2 { return nil }
+        // A capitalised word nobody knows is a name before it is a slip ("Kevyn"): no extra reach for those.
+        if best.cost > usual, t.count < 8, pattern == .capitalized { return nil }
+        // The extra reach is for two slips. One wrong letter that far from its key ("kevyn") is more likely a
+        // name spelt its own way.
+        if best.cost > usual, t.count >= midSlipsFrom, t.count < 8, best.key.utf8.count == t.count,
+           zip(best.key.utf8, lower.utf8).reduce(0, { $0 + ($1.0 == $1.1 ? 0 : 1) }) == 1 { return nil }
+        // A letter typed too early is only taken as that when the word it leaves is a very common one ("him",
+        // "the"); "anana" is left alone.
+        if early {
+            guard best.key.utf8.count == t.count - 1, let bi = lexicon.index[best.key], lexicon.logP[Int(bi)] >= tinyCommon else { return nil }
+        }
+        // The extra reach is for keys hit wrong or out of order, which leave the length as it was; and a letter
+        // held down ("grrrr") is not a slip.
+        if best.cost > usual, t.count >= midSlipsFrom, t.count < 8 {
+            if best.key.utf8.count != t.count { return nil }
+            for k in 2..<t.count where t[k] == t[k - 1] && t[k] == t[k - 2] { return nil }
+        }
+        if best.cost > usual, t.count >= 4 {
+            if list.count > 1, best.score - list[1].score < margin * (t.count >= 8 ? 2 : midSlipsMargin) { return nil }
             if lexicon.oddTrigrams(t) == 0 { return nil }
+            if t.count < 8, let bi = lexicon.index[best.key], lexicon.logP[Int(bi)] < midSlipsCommon { return nil }
         }
         if !best.key.contains(" "), let bi = lexicon.index[best.key], lexicon.logP[Int(bi)] < rareLimit, best.cost > 0.6 {
             return nil
@@ -413,12 +464,14 @@ public final class Engine {
     }
 
     /// What the typed word should be silently replaced with when the user moves on, or nil to leave it alone.
-    public func autocorrection(for typed: String, context: [String]) -> String? {
+    /// `ownFixes` false leaves out the user's own repairs (when the change could not be undone).
+    public func autocorrection(for typed: String, context: [String], ownFixes: Bool = true) -> String? {
         guard typed.count >= 1, typed.count <= 24 else { return nil }
         let lower = normalize(typed)
         guard let t = encode(lower) else { return nil }
         var cands: [Candidate]?
-        return decide(typed: typed, lower: lower, t: t, pattern: CasePattern(typed), ctx: makeContext(context), cands: &cands)
+        return decide(typed: typed, lower: lower, t: t, pattern: CasePattern(typed), ctx: makeContext(context),
+                      cands: &cands, ownFixes: ownFixes)
     }
 
     static let titles: Set<String> = ["mr", "mrs", "ms", "dr", "miss", "professor", "prof", "sir", "captain", "judge"]
@@ -772,6 +825,7 @@ public final class Engine {
             return confusable(current: current, left: left, right: right)
         }
         let typedKnown = isKnown(lowerTyped)
+        if lowerCurrent == lowerTyped, lexicon.handPicked.contains(lowerTyped) { return nil } // "ofc", "tmp": meant as typed
         if lowerTyped.hasSuffix("'s"), isKnown(String(lowerTyped.dropLast(2))) { return nil }
         if !lexicon.contains(lowerCurrent) && isKnown(lowerCurrent) { return nil } // the user's own word
         // A well-known misspelling already has its one right answer (thier -> their); context must not move it.
@@ -813,6 +867,10 @@ public final class Engine {
             if best == nil || score > best!.score { best = (ci, score) }
         }
         guard let best, lexicon.logP[Int(best.word)] > -16.5 else { return nil }
+        // A capitalised word nobody knows is a name before it is a slip ("Kevyn"): as when it was first typed,
+        // only a plain single slip is taken from it.
+        if CasePattern(typed) == .capitalized, !typedKnown, lowerCurrent == lowerTyped, t.count < 8,
+           (costs[best.word] ?? .infinity) > (t.count <= 3 ? autoCostTiny : autoCostShort) { return nil }
         let margin = (typedKnown && lowerCurrent == lowerTyped) ? retroMarginKnown : retroMarginUnknown
         guard best.score - currentScore >= margin else { return nil }
         let pattern = CasePattern(current)
@@ -837,6 +895,42 @@ public final class Engine {
         return share < 0.12
     }
 
+    /// The user went back and changed `typed` to `word` themselves, after the word `prev`. Remembered when it looks
+    /// like the repair of a slip: `typed` is not a word, `word` is one, and the two are close. `prev` must be a
+    /// dictionary word (or the start of a sentence), so no name or other rare word is kept for it.
+    public func learnOwnFix(typed: String, word: String, after prev: String) {
+        let a = normalize(typed), b = normalize(word)
+        guard a != b, prev == Lexicon.startToken || lexicon.contains(prev),
+              a.count >= 3, b.count >= 2, a.count <= 24, b.count <= 24, !isKnown(a), isKnown(b),
+              !user.keep.contains(a), let ta = encode(a), let tb = encode(b),
+              abs(ta.count - tb.count) <= 2, Engine.distance(ta, tb) <= 2 else { return }
+        // A word stopped partway and carried on ("impr", Backspace, "import") was never a finished mistake.
+        if tb.count > ta.count, zip(ta, tb).prefix(while: { $0 == $1 }).count >= ta.count - 1 { return }
+        user.observeFix(typed: a, word: b, after: prev)
+    }
+
+    /// The user undid a fix of `typed` that may have been one of their own repairs: stop making it, and if it was
+    /// one, leave the word as typed from now on.
+    public func forgetOwnFix(_ typed: String) {
+        let lower = normalize(typed)
+        if user.forgetFix(lower) { user.markKept(lower) }
+    }
+
+    /// Plain Damerau-Levenshtein distance (each edit costs 1), capped use only: small inputs.
+    static func distance(_ a: [UInt8], _ b: [UInt8]) -> Int {
+        if a.isEmpty || b.isEmpty { return max(a.count, b.count) }
+        var d = [[Int]](repeating: [Int](repeating: 0, count: b.count + 1), count: a.count + 1)
+        for i in 0...a.count { d[i][0] = i }
+        for j in 0...b.count { d[0][j] = j }
+        for i in 1...a.count {
+            for j in 1...b.count {
+                d[i][j] = min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1))
+                if i > 1, j > 1, a[i - 1] == b[j - 2], a[i - 2] == b[j - 1] { d[i][j] = min(d[i][j], d[i - 2][j - 2] + 1) }
+            }
+        }
+        return d[a.count][b.count]
+    }
+
     // MARK: - Learning
 
     /// Records a word the user committed (after any correction), so future suggestions adapt.
@@ -850,6 +944,11 @@ public final class Engine {
     }
 
     /// A word that was learned turned out to be a slip and has been replaced: forget it, learn the fix.
+    /// Takes back one use of a word: the user has gone back into it, so it was not what they meant.
+    public func unlearn(word: String, context: [String]) {
+        user.retract(word: normalize(word), context: context)
+    }
+
     public func relearn(from old: String, to new: String, context: [String]) {
         user.retract(word: normalize(old), context: context)
         learn(word: new, context: context)
@@ -866,6 +965,7 @@ public final class Engine {
 
     /// The user undid an autocorrection of this word: stop correcting it.
     public func keep(word: String) {
+        user.forgetFix(normalize(word))
         user.markKept(normalize(word))
     }
 }
