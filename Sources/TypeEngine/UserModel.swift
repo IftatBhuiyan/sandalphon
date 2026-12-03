@@ -52,8 +52,9 @@ public final class UserModel: Codable {
     /// else after `prev`.
     func personalFix(_ typed: String, after prev: String) -> String? {
         let lead = prev + " "
+        // (The entry with no word after `prev` counts repairs made once, which are not kept as words: see `persisted`.)
         guard let here = fixes[typed]?.filter({ $0.key.hasPrefix(lead) }),
-              let best = here.max(by: { $0.value < $1.value }), best.value >= 2 else { return nil }
+              let best = here.filter({ $0.key != lead }).max(by: { $0.value < $1.value }), best.value >= 2 else { return nil }
         let others = here.values.reduce(0, +) - best.value
         return best.value >= 2 * others ? String(best.key.dropFirst(lead.count)) : nil
     }
@@ -110,8 +111,21 @@ public final class UserModel: Codable {
         copy.bigrams = repeated(bigrams).filter { ownWords($0.key) }
         copy.trigrams = repeated(trigrams).filter { ownWords($0.key) }
         copy.keep = keep
-        // A repair is saved once made twice (and its word before is a dictionary word typed here, see Engine).
-        copy.fixes = repeated(fixes)
+        // A repair is saved once made twice, and only with words that are themselves kept: the word before it
+        // typed once is not enough. Other repairs of the same word after the same word, made once each, are saved
+        // as a number only, so that a slip with no clear answer does not gain one when the app is opened again.
+        copy.fixes = fixes.compactMapValues { options in
+            var kept = options.filter { $0.value > 1 && !$0.key.hasSuffix(" ") && ownWords($0.key) }
+            guard !kept.isEmpty else { return nil }
+            for lead in Set(kept.keys.map { String($0.prefix { $0 != " " }) + " " }) {
+                let once = options.filter { $0.key.hasPrefix(lead) && kept[$0.key] == nil }.values.reduce(0, +)
+                if once > 0 { kept[lead] = once }
+            }
+            return kept
+        }
+        // The mistyped word of a saved repair is on disk already, so one use of it left standing can be saved
+        // too: that use is what stops the repair being made ("rsync" is a word of theirs after all).
+        for typed in copy.fixes.keys where copy.words[typed] == nil { copy.words[typed] = words[typed] }
         copy.casing = casing.filter { copy.words[$0.key] != nil }
         copy.total = copy.words.values.reduce(0, +)
         return copy

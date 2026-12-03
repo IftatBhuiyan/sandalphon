@@ -81,8 +81,9 @@ Sandalphon sees every key you press, so this matters more than any feature:
 - To fit corrections to how you write, it keeps one file of: words and short phrases (up to three words) you
   have typed more than once; words or phrases whose correction you undid, so they are left alone; repairs you
   made by hand twice the same way, each saved as the mistyped word, what you changed it to and the word you
-  typed just before it (only if that is a dictionary word; otherwise nothing is saved); and the names from
-  your Mac account, so they are never "corrected". Something typed only once is not saved. The file is
+  typed just before it (only if that is a dictionary word you have typed more than once; otherwise nothing is
+  saved); and the names from your Mac account, so they are never "corrected". Apart from a word whose
+  correction you undid, something typed only once is not saved. The file is
   readable only by your account, excluded from Time Machine, and can be inspected or erased from
   Settings › Privacy.
 - Secure password fields are invisible to it: macOS withholds their keys from every app. A field that shows a

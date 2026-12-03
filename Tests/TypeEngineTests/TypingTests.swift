@@ -361,6 +361,37 @@ final class TypingTests: XCTestCase {
         XCTAssertTrue(t.engine.user.fixes.isEmpty)
     }
 
+    func testWhatHoldsARepairBackSurvivesARelaunch() {
+        func reopened(_ s: TypingSession) -> TypingSession {
+            let data = try! JSONEncoder().encode(s.engine.user.persisted())
+            let user = try! JSONDecoder().decode(UserModel.self, from: data)
+            let r = TypingSession(engine: try! Engine(lexicon: Self.shared.lexicon, dataDirectory: Self.dataDir, user: user))
+            r.capitalizeSentences = false
+            return r
+        }
+        // A learned repair, then the mistyped form left standing once somewhere else: it is a word of theirs.
+        let s = session()
+        s.capitalizeSentences = false
+        for _ in 0..<2 { _ = s.simulate(typing: "we rsync " + del(6) + "sync ") }
+        XCTAssertEqual(s.simulate(typing: "we rsync photos "), "we sync photos ")
+        XCTAssertEqual(s.simulate(typing: "they rsync photos "), "they rsync photos ")
+        XCTAssertEqual(s.simulate(typing: "we rsync photos "), "we rsync photos ")
+        XCTAssertEqual(reopened(s).simulate(typing: "we rsync photos "), "we rsync photos ")
+        // A slip repaired three different ways has no clear answer, before or after.
+        let c = session()
+        c.capitalizeSentences = false
+        for word in ["send", "sand", "sound", "sound"] { _ = c.simulate(typing: "the sunnd " + del(6) + word + " ") }
+        let before = c.simulate(typing: "the sunnd is ")
+        XCTAssertEqual(reopened(c).simulate(typing: "the sunnd is "), before)
+        XCTAssertEqual(c.engine.user.persisted().fixes["sunnd"], ["the sound": 2, "the ": 2])
+        // The word before a repair, typed only once, is not saved with it.
+        let o = session()
+        o.capitalizeSentences = false
+        _ = o.simulate(typing: "check the kalendr " + del(8) + "calendar " + del(9) + "kalendr " + del(8) + "calendar ")
+        XCTAssertEqual(o.engine.user.count("the"), 1)
+        XCTAssertTrue(o.engine.user.persisted().fixes.isEmpty)
+    }
+
     func testOnlyFinishedWordsTypedHereAreLearned() {
         // Text that was already in the field was not typed by this person just now: editing it teaches nothing.
         let s = session()

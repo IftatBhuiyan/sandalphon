@@ -12,7 +12,7 @@ All notable changes to Sandalphon are recorded here. The format follows
   you leave the word as typed). Undoing one such fix stops it for good.
 
 ### Fixed
-- Text that was only in the field, never typed, no longer reaches the learned-words file as part of a phrase.
+- A phrase is saved to the learned-words file only when each of its words is saved too.
 
 ### Changed
 - The Privacy page in Settings says exactly what the learned-words file holds (including undone corrections
