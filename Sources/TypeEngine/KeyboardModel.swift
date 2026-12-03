@@ -65,7 +65,9 @@ struct KeyboardModel {
             let ahead = (j + 2 < t.count && t[j] == t[j + 2]) || (KeyboardModel.earlyReach >= 3 && j + 3 < t.count && t[j] == t[j + 3])
             // Only in short words, where it is the common slip; in a long one ("preprint") a repeated letter
             // a few places on is ordinary spelling.
-            if early, t.count <= 5, ahead, (j == 0 || t[j] != t[j - 1]), j + 1 < t.count, t[j] != t[j + 1] {
+            // Letters taking turns ("uhuh", "ahaha") are meant.
+            let turns = (j + 3 < t.count && t[j] == t[j + 2] && t[j + 1] == t[j + 3]) || (j > 0 && j + 2 < t.count && t[j] == t[j + 2] && t[j - 1] == t[j + 1])
+            if early, t.count <= 5, ahead, !turns, (j == 0 || t[j] != t[j - 1]), j + 1 < t.count, t[j] != t[j + 1] {
                 let c = j == 0 ? KeyboardModel.earlyFirst : KeyboardModel.early
                 if c < out[j] { out[j] = c }
             }

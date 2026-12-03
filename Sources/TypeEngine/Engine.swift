@@ -294,12 +294,10 @@ public final class Engine {
     // MARK: - Corrections
 
     /// Ranked corrections for a finished word, best first. Does not include the typed word itself.
-    func corrections(lower: String, t: [UInt8], ctx: Ctx) -> [Candidate] {
+    func corrections(lower: String, t: [UInt8], ctx: Ctx, early: Bool = false) -> [Candidate] {
         let n = t.count
         var out: [Candidate] = []
-        // (A letter typed too early is recognised here only: for a word being typed that is not a word. Look-back
-        // weighs real words, where "sis" may be exactly what was meant.)
-        for m in fuzzy(t, maxCost: KeyboardModel.maxCost(length: n), prefixMode: false, early: true) {
+        for m in fuzzy(t, maxCost: KeyboardModel.maxCost(length: n), prefixMode: false, early: early) {
             let w = lexicon.words[Int(m.word)]
             if w == lower { continue }
             let score = gamma * log(probability(w, m.word, ctx)) - alpha * m.cost
@@ -368,7 +366,17 @@ public final class Engine {
         // A capitalised unknown word in the middle of a sentence is almost always a name.
         if pattern == .capitalized, let prev = ctx.prev, prev != Lexicon.startToken { return nil }
 
-        let list = corrections(lower: lower, t: t, ctx: ctx)
+        if let fix = judge(typed: typed, lower: lower, t: t, pattern: pattern, ctx: ctx, early: false, cands: &cands) { return fix }
+        // A letter typed too early ("ihim", "ethe") is a second reading, tried only when the ordinary one finds
+        // nothing to fix: it may add a correction, never change one ("ucut" stays "uncut").
+        guard t.count <= 5, keyboard.typedEarly(t) else { return nil }
+        return judge(typed: typed, lower: lower, t: t, pattern: pattern, ctx: ctx, early: true, cands: &cands)
+    }
+
+    /// The best correction for a word that is not a word, if it is certain enough to make outright.
+    private func judge(typed: String, lower: String, t: [UInt8], pattern: CasePattern, ctx: Ctx, early: Bool,
+                       cands: inout [Candidate]?) -> String? {
+        let list = corrections(lower: lower, t: t, ctx: ctx, early: early)
         cands = list
         guard let best = list.first, !Engine.neverSubstitute.contains(best.key) else { return nil }
         // Changing a word outright takes more certainty than suggesting: about one real slip for ordinary
@@ -399,9 +407,14 @@ public final class Engine {
         if best.cost > usual, t.count >= midSlipsFrom, t.count < 8, best.key.utf8.count == t.count,
            zip(best.key.utf8, lower.utf8).reduce(0, { $0 + ($1.0 == $1.1 ? 0 : 1) }) == 1 { return nil }
         // A letter typed too early is only taken as that when the word it leaves is a very common one ("him",
-        // "the"); "ahaha" and "anana" are left alone.
-        if t.count <= 5, best.key.utf8.count == t.count - 1, keyboard.typedEarly(t),
-           let bi = lexicon.index[best.key], lexicon.logP[Int(bi)] < tinyCommon { return nil }
+        // "the"); "anana" is left alone.
+        if early {
+            guard best.key.utf8.count == t.count - 1, let bi = lexicon.index[best.key], lexicon.logP[Int(bi)] >= tinyCommon else { return nil }
+        }
+        // The extra reach is for keys hit wrong or out of order, which leave the length as it was; and a letter
+        // held down ("grrrr") is not a slip.
+        if best.cost > usual, t.count >= midSlipsFrom, t.count < 8,
+           best.key.utf8.count != t.count || (2..<t.count).contains(where: { t[$0] == t[$0 - 1] && t[$0] == t[$0 - 2] }) { return nil }
         if best.cost > usual, t.count >= 4 {
             if list.count > 1, best.score - list[1].score < margin * (t.count >= 8 ? 2 : midSlipsMargin) { return nil }
             if lexicon.oddTrigrams(t) == 0 { return nil }

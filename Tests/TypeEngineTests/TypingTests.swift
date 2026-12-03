@@ -405,6 +405,14 @@ final class TypingTests: XCTestCase {
         XCTAssertEqual(s.simulate(typing: "ask anana to call "), "Ask anana to call ")
         XCTAssertEqual(s.simulate(typing: "ask kevyn to call "), "Ask kevyn to call ")
         XCTAssertEqual(s.simulate(typing: "ask aryyn to call "), "Ask aryyn to call ")
+        // The wider reach leaves the length alone, so identifiers and names keep theirs; a held key is meant.
+        XCTAssertEqual(s.simulate(typing: "redirect to stderr "), "Redirect to stderr ")
+        XCTAssertEqual(s.simulate(typing: "ask kevvan to call "), "Ask kevvan to call ")
+        XCTAssertEqual(s.simulate(typing: "grrrr "), "Grrrr ")
+        // The too-early reading never replaces a fix the ordinary one makes, nor blocks one; letters taking turns are meant.
+        XCTAssertEqual(s.simulate(typing: "leave the video ucut "), "Leave the video uncut ")
+        XCTAssertEqual(s.simulate(typing: "she aasks politely "), "She asks politely ")
+        XCTAssertEqual(s.simulate(typing: "oh uhuh "), "Oh uhuh ")
     }
 
 }
