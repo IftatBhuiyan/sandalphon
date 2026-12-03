@@ -49,7 +49,8 @@ reports it on the development half; a release reports it on the half kept unseen
 
 How the third row is worked out: people leave about 20 mistakes in every 1,000 words they type (20.2 in this
 dataset). A wrong change is a mistake turned into a different wrong word, a correct word changed, or a word
-added or split. The benchmark file holds as many sentences with a mistake as without, but in real typing only
+added or split (charged to the mistake when the sentence has one, once). The figure is only given when the
+run holds both kinds of sentence. The benchmark file holds as many sentences with a mistake as without, but in real typing only
 about an eighth of correct words (12.6%) sit in a sentence that has a mistake, and those are damaged more often.
 So the rates are weighed back to what a person would meet: today 0.78 wrong changes to mistakes and 1.71 to
 correct words, per 1,000 words. `--mistakes-per-1000` and `--correct-words-beside-a-mistake` change the two

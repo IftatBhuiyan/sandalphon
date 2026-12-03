@@ -62,6 +62,10 @@ func aligned(_ meant: [String], _ out: [String]) -> [String?] {
     return result
 }
 
+if args.last == "--real" {
+    FileHandle.standardError.write(Data("--real needs a file\n".utf8))
+    exit(1)
+}
 if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
     // Real typing: lines of "what was meant<TAB>what was typed", word for word, from real people. Each line is
     // typed through a whole session (corrections and look-back) and compared with what was meant.
@@ -76,7 +80,7 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
     }
     let perThousand = number("--mistakes-per-1000", 0...1000, default: 20.2)
     let besideMistake = number("--correct-words-beside-a-mistake", 0...100, default: 12.6) / 100
-    let limit = args.firstIndex(of: "--limit").flatMap { Int(args[$0 + 1]) } ?? .max
+    let limit = Int(number("--limit", 1...1e9, default: 1e9))
     let shared = try Engine(lexicon: engine.lexicon, dataDirectory: dataDir)
     /// What kind of mistake turned `a` (meant) into `b` (typed).
     func kind(_ a: String, _ b: String) -> String {
@@ -109,6 +113,7 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
     // Correct words and the wrong changes made to them (damaged words, and words added or split), kept apart for
     // sentences with a mistake [0] and without [1]: the two are damaged at different rates.
     var correct = [0, 0], changed = [0, 0]
+    var splitMistakes = 0 // words added or split in a sentence with a mistake, beyond the mistakes already counted wrong
     func bucket(_ w: String) -> String { w.count <= 3 ? "1-3 letters" : w.count <= 5 ? "4-5 letters" : w.count <= 7 ? "6-7 letters" : "8+ letters" }
     func count(_ a: String, _ b: String, _ column: Int) {
         byKind[kind(a, b), default: [0, 0, 0]][column] += 1
@@ -140,7 +145,6 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
         var right = produced.count <= words.count
         if produced.count > words.count {
             added += produced.count - words.count
-            changed[hadSlip ? 0 : 1] += produced.count - words.count
             harms["(a word was added or split)", default: 0] += produced.count - words.count
         }
         for k in words.indices {
@@ -168,6 +172,15 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
                 right = false
                 harms["\(words[k])->\(out[k] ?? "(gone)")", default: 0] += 1
             }
+        }
+        // A word added or split is one wrong change. In a sentence with a mistake it belongs to the mistake
+        // ("thankyou" made two words), and is not counted again if that mistake already came out wrong.
+        if produced.count > words.count {
+            let extra = produced.count - words.count
+            if hadSlip {
+                let wrongHere = words.indices.filter { words[$0] != typed[$0] && out[$0] != words[$0] && out[$0] != typed[$0] }.count
+                splitMistakes += max(0, extra - wrongHere)
+            } else { changed[1] += extra }
         }
         if hadSlip { if right { perfect += 1 } } else if right { cleanKept += 1 }
     }
@@ -197,14 +210,19 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
     // in a sentence that has one, so the rates are weighed back to that. A word added or split counts as a wrong change.
     let non = byForm["what was typed is not a word"] ?? [0, 0, 0], real = byForm["what was typed is a word"] ?? [0, 0, 0]
     func pct(_ a: Int, _ b: Int) -> Double { 100 * Double(a) / Double(max(b, 1)) }
-    let wrongRate = Double(all[2]) / Double(max(all[0], 1)), damageRate = Double(damaged) / Double(max(intact + damaged, 1))
+    let wrongRate = Double(all[2] + splitMistakes) / Double(max(all[0], 1)), damageRate = Double(damaged) / Double(max(intact + damaged, 1))
     let changeRate = besideMistake * Double(changed[0]) / Double(max(correct[0], 1)) + (1 - besideMistake) * Double(changed[1]) / Double(max(correct[1], 1))
     print("scorecard (target in brackets):")
     print(String(format: "  mistakes that are not words, fixed:   %5.1f%%  [90%%]   (for %.1f%% of them the word meant is not in the dictionary)",
                  pct(non[1], non[0]), pct(unknownMeant, non[0])))
     print(String(format: "  mistakes that are real words, fixed:  %5.1f%%  [50%%]   (%.0f%% of all mistakes)", pct(real[1], real[0]), pct(real[0], all[0])))
-    print(String(format: "  wrong changes per 1,000 words typed:  %5.2f   [1.0 or fewer]   (%.2f to mistakes, %.2f to correct words)",
-                 wrongRate * perThousand + changeRate * (1000 - perThousand), wrongRate * perThousand, changeRate * (1000 - perThousand)))
+    // Without both kinds of sentence (a run cut short with --limit) most of the weight would rest on nothing.
+    if correct[0] == 0 || correct[1] == 0 || all[0] == 0 {
+        print("  wrong changes per 1,000 words typed:    n/a   [1.0 or fewer]   (needs sentences with a mistake and without)")
+    } else {
+        print(String(format: "  wrong changes per 1,000 words typed:  %5.2f   [1.0 or fewer]   (%.2f to mistakes, %.2f to correct words)",
+                     wrongRate * perThousand + changeRate * (1000 - perThousand), wrongRate * perThousand, changeRate * (1000 - perThousand)))
+    }
     print(String(format: "  correct words damaged:                %5.3f%% [0.14%% or less]   (as the benchmark file mixes them)", 100 * damageRate))
     print(String(format: "  engine time per key:                  %5.1f µs", seconds * 1e6 / Double(max(keysTyped, 1))))
     if args.contains("--verbose") {
