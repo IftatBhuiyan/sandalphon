@@ -55,6 +55,9 @@ public final class Lexicon {
     var start: Int32 = -1
     // Conversational model: counts per lexicon index (plus `start`), bigrams and trigrams.
     var convUni: [Float] = []
+    /// Words added by hand in modern.txt (chat abbreviations, tech terms). They are rare in the counted text
+    /// by nature, so being unlikely in context is no sign that they were slips.
+    var handPicked: Set<String> = []
     /// How often each word was followed by another word in the same line of conversation.
     var convFollowed: [Float] = []
 
@@ -143,6 +146,7 @@ public final class Lexicon {
                 let parts = line.split(separator: " ")
                 guard parts.count >= 2, encode(String(parts[0])) != nil else { continue }
                 let w = String(parts[0])
+                if name == "modern.txt" { handPicked.insert(w) }
                 if let c = Double(parts[1]) {
                     if table[w] == nil { order.append(w) }
                     table[w] = max(table[w] ?? 0, c)

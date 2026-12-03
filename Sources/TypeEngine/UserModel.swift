@@ -20,9 +20,52 @@ public final class UserModel: Codable {
     public var total: Int = 0
     public private(set) var dirty = false
 
-    enum CodingKeys: String, CodingKey { case words, bigrams, trigrams, keep, casing, total }
+    /// Corrections the user made by hand: a mistyped word -> the word before it and what they changed it to
+    /// ("the calendar") -> how many times. Once the same change has been made twice after the same word,
+    /// Sandalphon makes it for them there.
+    public var fixes: [String: [String: Int]] = [:]
+
+    enum CodingKeys: String, CodingKey { case words, bigrams, trigrams, keep, casing, total, fixes }
 
     public init() {}
+
+    /// Files written by earlier versions lack the newer fields, so each is read only if present.
+    public required init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        words = try c.decodeIfPresent([String: Int].self, forKey: .words) ?? [:]
+        bigrams = try c.decodeIfPresent([String: [String: Int]].self, forKey: .bigrams) ?? [:]
+        trigrams = try c.decodeIfPresent([String: [String: Int]].self, forKey: .trigrams) ?? [:]
+        keep = try c.decodeIfPresent(Set<String>.self, forKey: .keep) ?? []
+        casing = try c.decodeIfPresent([String: String].self, forKey: .casing) ?? [:]
+        total = try c.decodeIfPresent(Int.self, forKey: .total) ?? 0
+        fixes = try c.decodeIfPresent([String: [String: Int]].self, forKey: .fixes) ?? [:]
+    }
+
+    /// The user changed `typed`, which followed `prev`, to `word` by hand.
+    func observeFix(typed: String, word: String, after prev: String) {
+        guard fixes.count < 5000 || fixes[typed] != nil else { return }
+        fixes[typed, default: [:]][prev + " " + word, default: 0] += 1
+        dirty = true
+    }
+
+    /// What the user has changed `typed` to at least twice after `prev`, and far more often than to anything
+    /// else after `prev`.
+    func personalFix(_ typed: String, after prev: String) -> String? {
+        let lead = prev + " "
+        // (The entry with no word after `prev` counts repairs made once, which are not kept as words: see `persisted`.)
+        guard let here = fixes[typed]?.filter({ $0.key.hasPrefix(lead) }),
+              let best = here.filter({ $0.key != lead }).max(by: { $0.value < $1.value }), best.value >= 2 else { return nil }
+        let others = here.values.reduce(0, +) - best.value
+        return best.value >= 2 * others ? String(best.key.dropFirst(lead.count)) : nil
+    }
+
+    /// The user undid a fix of `typed`: stop making it. Returns whether one had been learned.
+    @discardableResult
+    func forgetFix(_ typed: String) -> Bool {
+        guard let options = fixes.removeValue(forKey: typed) else { return false }
+        dirty = true
+        return options.values.contains { $0 >= 2 }
+    }
 
     public static func load(from url: URL) -> UserModel {
         guard let data = try? Data(contentsOf: url),
@@ -44,6 +87,7 @@ public final class UserModel: Codable {
         words = clean(words)
         bigrams = bigrams.compactMapValues { let t = clean($0); return t.isEmpty ? nil : t }
         trigrams = trigrams.compactMapValues { let t = clean($0); return t.isEmpty ? nil : t }
+        fixes = fixes.compactMapValues { let t = clean($0); return t.isEmpty ? nil : t }
         total = min(max(total, 0), Self.countLimit)
     }
 
@@ -59,9 +103,29 @@ public final class UserModel: Codable {
                 return kept.isEmpty ? nil : kept
             }
         }
-        copy.bigrams = repeated(bigrams)
-        copy.trigrams = repeated(trigrams)
+        // A phrase only if each of its words is kept too: a word that was only in the field already (never typed
+        // here more than once) must not reach the disk as the word before something else.
+        func ownWords(_ key: String) -> Bool {
+            key.split(separator: " ").allSatisfy { $0 == Lexicon.startToken || copy.words[String($0)] != nil }
+        }
+        copy.bigrams = repeated(bigrams).filter { ownWords($0.key) }
+        copy.trigrams = repeated(trigrams).filter { ownWords($0.key) }
         copy.keep = keep
+        // A repair is saved once made twice, and only with words that are themselves kept: the word before it
+        // typed once is not enough. Other repairs of the same word after the same word, made once each, are saved
+        // as a number only, so that a slip with no clear answer does not gain one when the app is opened again.
+        copy.fixes = fixes.compactMapValues { options in
+            var kept = options.filter { $0.value > 1 && !$0.key.hasSuffix(" ") && ownWords($0.key) }
+            guard !kept.isEmpty else { return nil }
+            for lead in Set(kept.keys.map { String($0.prefix { $0 != " " }) + " " }) {
+                let once = options.filter { $0.key.hasPrefix(lead) && kept[$0.key] == nil }.values.reduce(0, +)
+                if once > 0 { kept[lead] = once }
+            }
+            return kept
+        }
+        // The mistyped word of a saved repair is on disk already, so one use of it left standing can be saved
+        // too: that use is what stops the repair being made ("rsync" is a word of theirs after all).
+        for typed in copy.fixes.keys where copy.words[typed] == nil { copy.words[typed] = words[typed] }
         copy.casing = casing.filter { copy.words[$0.key] != nil }
         copy.total = copy.words.values.reduce(0, +)
         return copy
@@ -102,7 +166,7 @@ public final class UserModel: Codable {
 
     /// Forgets everything learned.
     public func clear() {
-        words = [:]; bigrams = [:]; trigrams = [:]; keep = []; casing = [:]; total = 0
+        words = [:]; bigrams = [:]; trigrams = [:]; keep = []; casing = [:]; total = 0; fixes = [:]
         dirty = true
     }
 
@@ -159,6 +223,7 @@ public final class UserModel: Codable {
         }
         trim(&bigrams, limit: 60_000)
         trim(&trigrams, limit: 60_000)
-        if words.count > 40_000 { words = words.filter { $0.value > 1 } }
+        // (One use of a word that has a repair is what holds that repair back, so it stays.)
+        if words.count > 40_000 { words = words.filter { $0.value > 1 || fixes[$0.key] != nil } }
     }
 }

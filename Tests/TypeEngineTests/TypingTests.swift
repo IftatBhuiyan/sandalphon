@@ -327,6 +327,372 @@ final class TypingTests: XCTestCase {
         XCTAssertEqual(t.simulate(typing: "don; later "), "expanded; later ")
     }
 
+    /// `n` Backspaces.
+    func del(_ n: Int) -> String { String(repeating: "\u{8}", count: n) }
+
+    /// Types `keys` into `buffer` the way the app feeds them: a Backspace that leaves the session unsure of the
+    /// field is followed, as in the controller's Delete handler, by a reset and then a read of the field.
+    func feed(_ s: TypingSession, _ keys: String, into buffer: inout String) {
+        for ch in keys {
+            s.type(ch, into: &buffer)
+            if ch == "\u{8}", s.needsSeed {
+                s.reset()
+                s.seed(textBeforeCaret: buffer)
+            }
+        }
+    }
+
+    func testLearnsTheUsersOwnCorrections() {
+        let s = session()
+        s.capitalizeSentences = false
+        // "kalendr" is too far gone to be corrected for anyone...
+        XCTAssertNil(s.engine.autocorrection(for: "kalendr", context: ["check", "the"]))
+        // ...but this person goes back over the space into it and repairs it by hand, twice.
+        for _ in 0..<2 {
+            XCTAssertEqual(s.simulate(typing: "check the kalendr " + del(8) + "calendar "), "check the calendar ")
+        }
+        // From then on it is done for them.
+        XCTAssertEqual(s.simulate(typing: "check the kalendr today "), "check the calendar today ")
+        XCTAssertEqual(s.engine.user.persisted().fixes, ["kalendr": ["the calendar": 2]])
+        // What is saved reads back the same, and still applies.
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("sandalphon-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try? JSONEncoder().encode(s.engine.user.persisted()).write(to: url)
+        let saved = UserModel.load(from: url)
+        XCTAssertEqual(saved.fixes, ["kalendr": ["the calendar": 2]])
+        XCTAssertEqual(saved.personalFix("kalendr", after: "the"), "calendar")
+        // Undoing it once stops it for good: the word is kept as typed, and repairing it by hand again teaches
+        // nothing.
+        XCTAssertEqual(s.simulate(typing: "the kalendr \u{8}"), "the kalendr ")
+        XCTAssertTrue(s.engine.user.keep.contains("kalendr"))
+        for _ in 0..<2 { _ = s.simulate(typing: "the kalendr " + del(8) + "calendar ") }
+        XCTAssertNil(s.engine.user.fixes["kalendr"])
+        XCTAssertEqual(s.simulate(typing: "check the kalendr today "), "check the kalendr today ")
+        // At the start of a sentence, where the repaired word also gets its capital; and a name keeps its own.
+        let c = session()
+        // (The first Backspace undoes the capital, the second deletes the space, the rest the letters.)
+        for _ in 0..<2 { _ = c.simulate(typing: "mnodya " + del(8) + "monday ") }
+        XCTAssertEqual(c.simulate(typing: "mnodya then "), "Monday then ")
+        // A capitalised word in the middle of a sentence is a name, whatever was learned.
+        for _ in 0..<2 { _ = c.simulate(typing: "the kalendr " + del(8) + "calendar ") }
+        // (Going back into a word takes back its use, so the mistake never becomes one of the user's own words.)
+        XCTAssertEqual(c.engine.user.count("kalendr"), 0)
+        XCTAssertEqual(c.simulate(typing: "ask Kalendr about it "), "Ask Kalendr about it ")
+        // Rewriting one word as an unrelated one teaches nothing.
+        let t = session()
+        t.capitalizeSentences = false
+        for _ in 0..<3 { _ = t.simulate(typing: "we went zzqx " + del(5) + "home ") }
+        XCTAssertTrue(t.engine.user.fixes.isEmpty)
+    }
+
+    func testAWordAlreadyInTheFieldIsNotLearned() {
+        // A space typed after a word someone else wrote is not this person using the word.
+        let s = session()
+        s.capitalizeSentences = false
+        for _ in 0..<2 { _ = s.simulate(typing: "the ") }
+        for _ in 0..<2 {
+            var buffer = "the merovelle"
+            s.seed(textBeforeCaret: buffer)
+            s.type(" ", into: &buffer)
+        }
+        let saved = String(data: try! JSONEncoder().encode(s.engine.user.persisted()), encoding: .utf8)!
+        XCTAssertFalse(saved.contains("merovelle"), saved)
+        // Finishing a word that was begun there is typing it.
+        for _ in 0..<2 {
+            var buffer = "the merovel"
+            s.seed(textBeforeCaret: buffer)
+            for ch in "le " { s.type(ch, into: &buffer) }
+        }
+        XCTAssertEqual(s.engine.user.count("merovelle"), 2)
+    }
+
+    func testUndoTakesBackWhatItPutThere() {
+        // A word read from the field, given its capital, and the capital undone: still not this person's word.
+        let s = session()
+        var buffer = "merovelle"
+        s.seed(textBeforeCaret: buffer)
+        s.type(" ", into: &buffer)
+        XCTAssertEqual(buffer, "Merovelle ")
+        s.type("\u{8}", into: &buffer)
+        XCTAssertEqual(buffer, "merovelle ")
+        XCTAssertEqual(s.engine.user.count("merovelle"), 0)
+        // A correction undone with Delete leaves no use of the word it had put there.
+        let t = session()
+        t.capitalizeSentences = false
+        XCTAssertEqual(t.simulate(typing: "it was recieve \u{8}"), "it was recieve ")
+        XCTAssertEqual(t.engine.user.count("receive"), 0)
+        XCTAssertEqual(t.engine.user.count("recieve"), 1)
+        // A semicolon fix on a stem that was already in the field, undone: an earlier use of the stem stays.
+        let d = session()
+        _ = d.simulate(typing: "I met don today ")
+        var field = "you don"
+        d.seed(textBeforeCaret: field)
+        for ch in ";t \u{8}" { d.type(ch, into: &field) }
+        XCTAssertEqual(field, "you don;t ")
+        XCTAssertEqual(d.engine.user.count("don"), 1)
+        XCTAssertEqual(d.engine.user.count("don't"), 0)
+    }
+
+    func testWhatHoldsARepairBackSurvivesARelaunch() {
+        func reopened(_ s: TypingSession) -> TypingSession {
+            let data = try! JSONEncoder().encode(s.engine.user.persisted())
+            let user = try! JSONDecoder().decode(UserModel.self, from: data)
+            let r = TypingSession(engine: try! Engine(lexicon: Self.shared.lexicon, dataDirectory: Self.dataDir, user: user))
+            r.capitalizeSentences = false
+            return r
+        }
+        // A learned repair, then the mistyped form left standing once somewhere else: it is a word of theirs.
+        let s = session()
+        s.capitalizeSentences = false
+        for _ in 0..<2 { _ = s.simulate(typing: "we rsync " + del(6) + "sync ") }
+        XCTAssertEqual(s.simulate(typing: "we rsync photos "), "we sync photos ")
+        XCTAssertEqual(s.simulate(typing: "they rsync photos "), "they rsync photos ")
+        XCTAssertEqual(s.simulate(typing: "we rsync photos "), "we rsync photos ")
+        XCTAssertEqual(reopened(s).simulate(typing: "we rsync photos "), "we rsync photos ")
+        // A slip repaired three different ways has no clear answer, before or after.
+        let c = session()
+        c.capitalizeSentences = false
+        for word in ["send", "sand", "sound", "sound"] { _ = c.simulate(typing: "the sunnd " + del(6) + word + " ") }
+        let before = c.simulate(typing: "the sunnd is ")
+        XCTAssertEqual(reopened(c).simulate(typing: "the sunnd is "), before)
+        XCTAssertEqual(c.engine.user.persisted().fixes["sunnd"], ["the sound": 2, "the ": 2])
+        // The word before a repair, typed only once, is not saved with it.
+        let o = session()
+        o.capitalizeSentences = false
+        _ = o.simulate(typing: "check the kalendr " + del(8) + "calendar " + del(9) + "kalendr " + del(8) + "calendar ")
+        XCTAssertEqual(o.engine.user.count("the"), 1)
+        XCTAssertTrue(o.engine.user.persisted().fixes.isEmpty)
+    }
+
+    func testOnlyFinishedWordsTypedHereAreLearned() {
+        // Text that was already in the field was not typed by this person just now: editing it teaches nothing.
+        let s = session()
+        s.capitalizeSentences = false
+        for _ in 0..<2 {
+            var buffer = "the kalendr"
+            s.seed(textBeforeCaret: buffer)
+            feed(s, del(7) + "calendar ", into: &buffer)
+            XCTAssertEqual(buffer, "the calendar ")
+        }
+        XCTAssertTrue(s.engine.user.fixes.isEmpty)
+        // A word still being typed is not finished: Backspace inside it is just typing, not a repair.
+        let w = session()
+        w.capitalizeSentences = false
+        for _ in 0..<2 { _ = w.simulate(typing: "the kalendr" + del(7) + "calendar is full ") }
+        for _ in 0..<2 { _ = w.simulate(typing: "the impr\u{8}ort is ") }
+        for _ in 0..<2 { _ = w.simulate(typing: "the imrt\u{8}\u{8}port is ") }
+        XCTAssertTrue(w.engine.user.fixes.isEmpty)
+        // Deleting a word and starting something else with punctuation is not a repair of it, before the
+        // word or after an opening bracket.
+        let t = session()
+        t.capitalizeSentences = false
+        for _ in 0..<2 { _ = t.simulate(typing: "the kalendr " + del(8) + ", calendar ") }
+        for _ in 0..<2 { _ = t.simulate(typing: "the kalendr " + del(8) + "(calendar ") }
+        XCTAssertTrue(t.engine.user.fixes.isEmpty)
+    }
+
+    func testARepairEndsWhenTheCaretMovesOrTheDeletionGoesFurther() {
+        // The caret moves somewhere else halfway through: the app resets the session, then reads the field there.
+        let m = session()
+        m.capitalizeSentences = false
+        for _ in 0..<2 {
+            var buffer = ""
+            m.seed(textBeforeCaret: buffer)
+            feed(m, "the kalendr " + del(2), into: &buffer)
+            m.reset()
+            buffer = "notes from the "
+            m.seed(textBeforeCaret: buffer)
+            feed(m, "calendar ", into: &buffer)
+            XCTAssertEqual(buffer, "notes from the calendar ")
+        }
+        XCTAssertTrue(m.engine.user.fixes.isEmpty)
+        // Deleting past the start of the reopened word ends the repair, also at the very start of the field,
+        // where the session has to read the field again.
+        let o = session()
+        o.capitalizeSentences = false
+        for _ in 0..<2 {
+            var buffer = ""
+            o.seed(textBeforeCaret: buffer)
+            feed(o, "kalendr " + del(9) + "calendar ", into: &buffer)
+            XCTAssertEqual(buffer, "calendar ")
+        }
+        XCTAssertTrue(o.engine.user.fixes.isEmpty)
+        // A typo deleted along with the space before it, after text that was already there: what Space then
+        // finishes is that text, not a repair.
+        let r = session()
+        r.capitalizeSentences = false
+        for _ in 0..<2 {
+            var buffer = "the calendar "
+            r.seed(textBeforeCaret: buffer)
+            feed(r, "kalendr " + del(9) + " ", into: &buffer)
+            XCTAssertEqual(buffer, "the calendar ")
+        }
+        XCTAssertTrue(r.engine.user.fixes.isEmpty)
+        // The same when the word before was typed here too.
+        let q = session()
+        q.capitalizeSentences = false
+        for _ in 0..<2 { XCTAssertEqual(q.simulate(typing: "the calendar kalendr " + del(9) + " "), "the calendar ") }
+        XCTAssertTrue(q.engine.user.fixes.isEmpty)
+    }
+
+    func testRepairsKeepNothingTypedOnlyOnce() throws {
+        // "merovelle" is typed once, then is already in the field when the repairs are made after it.
+        let s = session()
+        s.capitalizeSentences = false
+        XCTAssertEqual(s.simulate(typing: "merovelle "), "merovelle ")
+        for _ in 0..<2 {
+            var buffer = "merovelle "
+            s.seed(textBeforeCaret: buffer)
+            feed(s, "kalendr " + del(8) + "calendar ", into: &buffer)
+            XCTAssertEqual(buffer, "merovelle calendar ")
+        }
+        let saved = String(decoding: try JSONEncoder().encode(s.engine.user.persisted()), as: UTF8.self)
+        XCTAssertFalse(saved.contains("merovelle"), saved)
+        XCTAssertTrue(s.engine.user.fixes.isEmpty)
+        // A word typed here that is not in the dictionary (a name, say) is not kept as the place of a repair.
+        let t = session()
+        t.capitalizeSentences = false
+        for _ in 0..<2 { _ = t.simulate(typing: "merovelle kalendr " + del(8) + "calendar ") }
+        XCTAssertTrue(t.engine.user.fixes.isEmpty)
+    }
+
+    func testALearnedFixStopsOnceTheTypedWordIsLeftStanding() {
+        let s = session()
+        s.capitalizeSentences = false
+        for _ in 0..<2 { _ = s.simulate(typing: "we rsync " + del(6) + "sync ") }
+        XCTAssertEqual(s.simulate(typing: "we rsync photos "), "we sync photos ")
+        // Typed and left once where the fix does not apply, it is one of the user's own words.
+        XCTAssertEqual(s.simulate(typing: "they rsync photos "), "they rsync photos ")
+        XCTAssertEqual(s.simulate(typing: "we rsync photos "), "we rsync photos ")
+    }
+
+    func testReopenedWordKeepsItsShortcutState() {
+        let s = session()
+        s.capitalizeSentences = false
+        s.shortcuts = ["dar": "EXPANSION"]
+        // Going back into "calendar" and retyping its end is not typing the key "dar" on its own...
+        XCTAssertEqual(s.simulate(typing: "my calendar " + del(4) + "dar "), "my calendar ")
+        // ...but deleting the whole word and typing the key is.
+        XCTAssertEqual(s.simulate(typing: "my calendar " + del(9) + "dar "), "my EXPANSION ")
+        // Unless something typed before the word, here a quote that was already in the field, is still there.
+        var buffer = "\""
+        s.seed(textBeforeCaret: buffer)
+        feed(s, "calendar " + del(9) + "dar ", into: &buffer)
+        XCTAssertEqual(buffer, "\"dar ")
+    }
+
+    func testOwnRepairsLeaveNamesAndOtherContextsAlone() {
+        let s = session()
+        for _ in 0..<2 {
+            _ = s.simulate(typing: "Aarav " + del(6) + "Aram ")
+            _ = s.simulate(typing: "we rsync " + del(6) + "sync ")
+        }
+        XCTAssertEqual(s.engine.user.fixes["aarav"]?["<s> aram"], 2)
+        XCTAssertEqual(s.engine.user.fixes["rsync"]?["we sync"], 2)
+        // A name typed with its capital, and a word after something other than what it was repaired after.
+        XCTAssertEqual(s.simulate(typing: "Aarav will use rsync today "), "Aarav will use rsync today ")
+        // Where it was learned, the repair is still made.
+        let t = session()
+        for _ in 0..<2 { _ = t.simulate(typing: "we rsync " + del(6) + "sync ") }
+        XCTAssertEqual(t.simulate(typing: "we rsync daily "), "We sync daily ")
+        // Repairs of the same word after another word do not cancel those learned after the first.
+        let u = session()
+        u.capitalizeSentences = false
+        for _ in 0..<2 { _ = u.simulate(typing: "the kalendr " + del(8) + "calendar ") }
+        for _ in 0..<2 { _ = u.simulate(typing: "my kalendr " + del(8) + "calendar ") }
+        XCTAssertEqual(u.simulate(typing: "the kalendr "), "the calendar ")
+        XCTAssertEqual(u.simulate(typing: "my kalendr "), "my calendar ")
+    }
+
+    func testUndoingALearnedFixStopsItForGood() {
+        // Undone with Backspace when it was combined with a grammar fix...
+        let s = session()
+        s.capitalizeSentences = false
+        s.grammarEnabled = false
+        for _ in 0..<2 { _ = s.simulate(typing: "an kalendr " + del(8) + "calendar ") }
+        s.grammarEnabled = true
+        XCTAssertEqual(s.simulate(typing: "an kalendr "), "a calendar ")
+        XCTAssertEqual(s.simulate(typing: "an kalendr \u{8}"), "an kalendr ")
+        s.grammarEnabled = false
+        for _ in 0..<2 { _ = s.simulate(typing: "an kalendr " + del(8) + "calendar ") }
+        XCTAssertNil(s.engine.user.fixes["kalendr"])
+        XCTAssertTrue(s.engine.user.keep.contains("kalendr"))
+        // ...or from the list of recent corrections.
+        let r = session()
+        r.capitalizeSentences = false
+        for _ in 0..<2 { _ = r.simulate(typing: "the kalendr " + del(8) + "calendar ") }
+        XCTAssertEqual(r.simulate(typing: "the kalendr "), "the calendar ")
+        guard let id = r.history.last?.id else { return XCTFail("no correction listed") }
+        _ = r.revert(id)
+        for _ in 0..<2 { _ = r.simulate(typing: "the kalendr " + del(8) + "calendar ") }
+        XCTAssertNil(r.engine.user.fixes["kalendr"])
+        XCTAssertEqual(r.simulate(typing: "the kalendr "), "the kalendr ")
+    }
+
+    func testALearnedFixIsOnlyMadeWhereItCanBeUndone() {
+        let s = session()
+        s.capitalizeSentences = false
+        for _ in 0..<2 { _ = s.simulate(typing: "the kalendr " + del(8) + "calendar ") }
+        // Not on Return, which may send the text, whether the word was typed here in full or only in part.
+        XCTAssertEqual(s.simulate(typing: "the kalendr\n"), "the kalendr\n")
+        var buffer = "the kalend"
+        s.seed(textBeforeCaret: buffer)
+        feed(s, "r\n", into: &buffer)
+        XCTAssertEqual(buffer, "the kalendr\n")
+        // That was not the user keeping the word: before punctuation, where Backspace undoes it, it is still made.
+        XCTAssertEqual(s.engine.user.count("kalendr"), 0)
+        XCTAssertEqual(s.simulate(typing: "the kalendr, "), "the calendar, ")
+    }
+
+    func testCountsFollowWhatStandsAfterAnUndo() {
+        let s = session()
+        s.capitalizeSentences = false
+        let u = s.engine.user
+        for _ in 0..<2 { _ = s.simulate(typing: "the kalendr " + del(8) + "calendar ") }
+        XCTAssertEqual(u.count("calendar"), 2)
+        var buffer = ""
+        s.seed(textBeforeCaret: buffer)
+        feed(s, "the kalendr ", into: &buffer)
+        XCTAssertEqual(buffer, "the calendar ")
+        // Changed back from the list: what stands is "kalendr", and that is what is counted.
+        guard let id = s.history.last?.id, let back = s.revert(id) else { return XCTFail("not changed back") }
+        buffer = String(buffer.dropLast(back.back + back.deleteCount)) + back.insert + back.tail
+        XCTAssertEqual(buffer, "the kalendr ")
+        XCTAssertEqual(u.count("calendar"), 2)
+        XCTAssertEqual(u.count("kalendr"), 1)
+        XCTAssertEqual(u.bigramCount("the", "kalendr"), 1)
+        // Going back into it takes back that same use.
+        feed(s, "\u{8}", into: &buffer)
+        XCTAssertEqual(u.count("kalendr"), 0)
+        XCTAssertEqual(u.bigramCount("the", "kalendr"), 0)
+        XCTAssertEqual(u.bigramCount("the", "calendar"), 2)
+    }
+
+    func testRepairAtSentenceStartTakesBackTheTypo() {
+        let c = session()
+        // (The first Backspace undoes the capital, the second deletes the space, the rest the letters.)
+        for _ in 0..<2 { _ = c.simulate(typing: "mnodya " + del(8) + "monday ") }
+        XCTAssertEqual(c.engine.user.count("mnodya"), 0)
+        XCTAssertEqual(c.engine.user.bigramCount(Lexicon.startToken, "mnodya"), 0)
+        XCTAssertEqual(c.simulate(typing: "mnodya then "), "Monday then ")
+    }
+
+    func testReopenedFirstWordKeepsTheFieldStartSetting() {
+        let s = session()
+        s.capitalizeFieldStart = false
+        XCTAssertEqual(s.simulate(typing: "hello \u{8} "), "hello ")
+    }
+
+    func testOldLearnedFilesStillLoad() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("sandalphon-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try Data(#"{"words":{"omw":3},"bigrams":{},"trigrams":{},"keep":["teh"],"casing":{},"total":3}"#.utf8).write(to: url)
+        let m = UserModel.load(from: url)
+        XCTAssertEqual(m.count("omw"), 3)
+        XCTAssertTrue(m.keep.contains("teh"))
+        XCTAssertTrue(m.fixes.isEmpty)
+    }
+
     func testLeavesGoodTextAlone() {
         let text = "The quick brown fox jumps over the lazy dog. I think we should meet at noon, it's fine. "
         XCTAssertEqual(type(text), text)
@@ -410,4 +776,36 @@ final class TypingTests: XCTestCase {
         print(String(format: "analyze: %.3f ms per keystroke", ms))
         XCTAssertLessThan(ms, 3)
     }
+
+    func testEverydaySlips() {
+        let s = session()
+        // Two slips in a middling word, when nothing else is close and the letters as typed could not be a word.
+        XCTAssertEqual(s.simulate(typing: "it needs to be wokrrd on "), "It needs to be worked on ")
+        XCTAssertEqual(s.simulate(typing: "need an upgrafr soon "), "Need an upgrade soon ")
+        // A letter typed too early, before its place.
+        XCTAssertEqual(s.simulate(typing: "what to show ihim "), "What to show him ")
+        XCTAssertEqual(s.simulate(typing: "looks, bht ethe words "), "Looks, but the words ")
+        // Real words that only look like such slips stay.
+        XCTAssertEqual(s.simulate(typing: "he said ethel was "), "He said Ethel was ")
+        XCTAssertEqual(s.simulate(typing: "read the preprint "), "Read the preprint ")
+        XCTAssertEqual(s.simulate(typing: "this sis of mine "), "This sis of mine ")
+        XCTAssertEqual(s.simulate(typing: "the coactivity was high "), "The coactivity was high ")
+        XCTAssertEqual(s.simulate(typing: "Kevyn will call tomorrow "), "Kevyn will call tomorrow ")
+        XCTAssertEqual(s.simulate(typing: "oh ahaha "), "Oh ahaha ")
+        XCTAssertEqual(s.simulate(typing: "ask anana to call "), "Ask anana to call ")
+        XCTAssertEqual(s.simulate(typing: "ask kevyn to call "), "Ask kevyn to call ")
+        XCTAssertEqual(s.simulate(typing: "ask aryyn to call "), "Ask aryyn to call ")
+        // The wider reach leaves the length alone, so identifiers and names keep theirs; a held key is meant.
+        XCTAssertEqual(s.simulate(typing: "redirect to stderr "), "Redirect to stderr ")
+        XCTAssertEqual(s.simulate(typing: "ask kevvan to call "), "Ask kevvan to call ")
+        XCTAssertEqual(s.simulate(typing: "grrrr "), "Grrrr ")
+        // Rare words the dictionary does not hold.
+        XCTAssertEqual(s.simulate(typing: "the alate ants swarm "), "The alate ants swarm ")
+        XCTAssertEqual(s.simulate(typing: "the upbid triggered an audit "), "The upbid triggered an audit ")
+        // The too-early reading never replaces a fix the ordinary one makes, nor blocks one; letters taking turns are meant.
+        XCTAssertEqual(s.simulate(typing: "leave the video ucut "), "Leave the video uncut ")
+        XCTAssertEqual(s.simulate(typing: "she aasks politely "), "She asks politely ")
+        XCTAssertEqual(s.simulate(typing: "oh uhuh "), "Oh uhuh ")
+    }
+
 }
