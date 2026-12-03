@@ -361,6 +361,27 @@ final class TypingTests: XCTestCase {
         XCTAssertTrue(t.engine.user.fixes.isEmpty)
     }
 
+    func testAWordAlreadyInTheFieldIsNotLearned() {
+        // A space typed after a word someone else wrote is not this person using the word.
+        let s = session()
+        s.capitalizeSentences = false
+        for _ in 0..<2 { _ = s.simulate(typing: "the ") }
+        for _ in 0..<2 {
+            var buffer = "the merovelle"
+            s.seed(textBeforeCaret: buffer)
+            s.type(" ", into: &buffer)
+        }
+        let saved = String(data: try! JSONEncoder().encode(s.engine.user.persisted()), encoding: .utf8)!
+        XCTAssertFalse(saved.contains("merovelle"), saved)
+        // Finishing a word that was begun there is typing it.
+        for _ in 0..<2 {
+            var buffer = "the merovel"
+            s.seed(textBeforeCaret: buffer)
+            for ch in "le " { s.type(ch, into: &buffer) }
+        }
+        XCTAssertEqual(s.engine.user.count("merovelle"), 2)
+    }
+
     func testWhatHoldsARepairBackSurvivesARelaunch() {
         func reopened(_ s: TypingSession) -> TypingSession {
             let data = try! JSONEncoder().encode(s.engine.user.persisted())

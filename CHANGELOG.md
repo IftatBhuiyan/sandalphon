@@ -13,6 +13,7 @@ All notable changes to Sandalphon are recorded here. The format follows
 
 ### Fixed
 - A phrase is saved to the learned-words file only when each of its words is saved too.
+- A word that was already in the field is no longer learned when all you typed after it was a space.
 
 ### Changed
 - The Privacy page in Settings says exactly what the learned-words file holds (including undone corrections

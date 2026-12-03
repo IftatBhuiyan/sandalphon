@@ -169,6 +169,7 @@ public final class TypingSession {
     public func reset() {
         reworked = nil
         word = ""
+        wordFromField = false
         extraSpaceDropped = false
         context = []
         suggestions = []
@@ -213,6 +214,7 @@ public final class TypingSession {
             dirty = false
         } else if token.count < 30 && token.allSatisfy({ $0.isLetter || $0 == "'" }) {
             word = String(token)
+            wordFromField = true
         } else {
             dirty = true
         }
@@ -236,6 +238,7 @@ public final class TypingSession {
 
     /// A letter or in-word apostrophe (`.word`), or any other non-delimiter character (`.other`).
     public func character(_ ch: Character) {
+        wordFromField = false
         lastCorrection = nil
         extraSpaceDropped = false
         if !rawTokenBroken, rawToken.count < 64 { rawToken.append(ch) }
@@ -865,11 +868,16 @@ public final class TypingSession {
 
     // MARK: - Internals
 
+    /// The word in progress is as it was read from the field: no letter of it was typed here, so finishing it
+    /// (a space after a word someone else wrote) is not this person using the word.
+    private var wordFromField = false
+
     private func commit(_ text: String) {
         for part in text.split(separator: " ") {
-            if learningEnabled { engine.learn(word: String(part), context: context) }
+            if learningEnabled, !wordFromField { engine.learn(word: String(part), context: context) }
             context.append(normalize(String(part)))
         }
+        wordFromField = false
         if context.count > 3 { context.removeFirst(context.count - 3) }
     }
 
