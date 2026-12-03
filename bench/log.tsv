@@ -1,2 +1,3 @@
 commit	change	non-word fixed %	real-word fixed %	wrong changes per 1,000 words	correct words damaged %	microseconds per key
 32f39f5	baseline: main at 9c7f92c plus short edits (#45) and the diagnosis tool	65.2	9.9	1.78	0.103	62.6
+(next after c50378c)	a learned accept decision beside the rules (Data/decision.txt): rescues a held-back fix at 0.9, vetoes one below 0.7; on sentences held apart from learning: non-word 64.7 -> 66.9, wrong changes 1.55 -> 1.43; valid first names changed 16.5% -> 10.0%	67.2	9.8	1.57	0.088	62.9

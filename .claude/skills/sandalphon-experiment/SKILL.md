@@ -35,9 +35,14 @@ The benchmark decides, not opinion and not review rounds. A change is kept only 
 - Learn parameters on the learning split, choose thresholds on the tuning split or the development file, and **never run anything on the test file** except the one measurement for a release.
 - `scripts/benchmark.sh` runs the older synthetic and spelling-list benchmarks. Use it once before a release to catch a regression; it is too kind to steer by.
 
+## Learned parts
+`Data/decision.txt` is learned from the development file (`scripts/learn_decision.py`), so the whole-file numbers flatter it. For any change that learns from the data, split the file by sentence as that script does, and judge on the sentences held apart; log both.
+
 ## Traps met so far
 - A rule that fixes the example in front of you usually changes valid words nobody thought of (names, laughter such as `ahaha`, identifiers such as `stderr`, rare words). Before keeping it, run `--unknown` on a list of names and of rare valid words and compare the count with the baseline.
 - A capitalised word that is not in the dictionary is a name before it is a slip.
 - Look-back (`reconsider`) and first-typing (`decide`) are separate paths; a guard added to one is usually needed in the other.
 - An expression that compiles locally can time out the type checker in CI. Keep long boolean chains split.
+- The numbers a model predicts offline (evidence file, Python) are larger than what the whole typing session then shows, because look-back already catches some of the same cases. Only the `--real` run counts.
+- A threshold just above a cliff (one repeated name in the data) looks free; step it back from the edge.
 - Rule tweaks move the summary by tenths of a point. If the diagnosis shows the right word is already ranked first, the decision is the lever, not the search.

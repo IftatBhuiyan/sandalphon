@@ -62,6 +62,30 @@ func aligned(_ meant: [String], _ out: [String]) -> [String?] {
     return result
 }
 
+if let i = args.firstIndex(of: "--evidence"), i + 2 < args.count {
+    // For learning the decision to change a word: one line per typed word that is not a word, with what the
+    // engine knows about its best correction, whether that correction is the word that was meant, and what the
+    // engine does today. `--evidence FILE OUT`. The words before are taken as meant.
+    guard let text = try? String(contentsOfFile: args[i + 1], encoding: .utf8) else { exit(1) }
+    var out = "sentence\tright\tmistake\tapplied\t" + Engine.evidenceNames.joined(separator: "\t") + "\n"
+    for line in text.split(whereSeparator: \.isNewline) {
+        let halves = line.split(separator: "\t")
+        guard halves.count == 2 else { continue }
+        let meant = halves[0].split(separator: " ").map(String.init), typed = halves[1].split(separator: " ").map(String.init)
+        guard meant.count == typed.count, meant.count >= 3 else { continue }
+        let id = halves[0].lowercased().utf8.reduce(UInt64(5381)) { ($0 &* 33) ^ UInt64($1) } % 1000
+        for k in typed.indices {
+            let before = k == 0 ? ["<s>"] : meant[..<k].suffix(3).map { $0.lowercased() }
+            guard let e = engine.evidence(typed: typed[k], context: Array(before)) else { continue }
+            let auto = engine.autocorrection(for: typed[k], context: Array(before))
+            let right = e.best == meant[k].lowercased() ? 1 : 0, mistake = meant[k].lowercased() != typed[k].lowercased() ? 1 : 0
+            let applied = auto.map { $0.lowercased() == e.best ? 1 : 2 } ?? 0
+            out += "\(id)\t\(right)\t\(mistake)\t\(applied)\t" + e.numbers.map { String(format: "%.4f", $0) }.joined(separator: "\t") + "\n"
+        }
+    }
+    try? out.write(toFile: args[i + 2], atomically: true, encoding: .utf8)
+    exit(0)
+}
 if args.last == "--real" {
     FileHandle.standardError.write(Data("--real needs a file\n".utf8))
     exit(1)

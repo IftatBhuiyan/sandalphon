@@ -80,6 +80,9 @@ public final class Engine {
     var severalSlipsPerLetter: Float = 0.2
     /// Four to seven letters with two slips at once ("wokrrd"), under the same stricter conditions.
     var midSlips: Float = env("SANDALPHON_MID_SLIPS") ?? 1.2
+    var acceptModel: AcceptModel?
+    static var acceptRescue: Float = ProcessInfo.processInfo.environment["SANDALPHON_RESCUE"].flatMap(Float.init) ?? 0.9
+    static var acceptVeto: Float = ProcessInfo.processInfo.environment["SANDALPHON_VETO"].flatMap(Float.init) ?? 0.7
     var midSlipsFrom: Int = 5
     var midSlipsMargin: Float = 2
     var midSlipsCommon: Float = -12
@@ -127,6 +130,9 @@ public final class Engine {
                 let parts = line.split(separator: "|")
                 if parts.count == 2 { phrases[String(parts[0])] = String(parts[1]) }
             }
+        }
+        if ProcessInfo.processInfo.environment["SANDALPHON_NO_ACCEPT"] == nil {
+            acceptModel = AcceptModel(url: dataDirectory.appendingPathComponent("decision.txt"))
         }
         if let v = ProcessInfo.processInfo.environment["SANDALPHON_ALPHA"].flatMap(Float.init) { alpha = v }
         if let v = ProcessInfo.processInfo.environment["SANDALPHON_GAMMA"].flatMap(Float.init) { gamma = v }
@@ -376,7 +382,17 @@ public final class Engine {
             return differing(pattern.apply(to: shown), from: typed)
         }
 
-        if let fix = judge(typed: typed, lower: lower, t: t, pattern: pattern, ctx: ctx, early: false, cands: &cands) { return fix }
+        let ruled = judge(typed: typed, lower: lower, t: t, pattern: pattern, ctx: ctx, early: false, cands: &cands)
+        // What was learned from real typing has a say next to the rules: a correction they hold back is made when
+        // it is nearly certain to be right, and one they would make is held back when it is more likely wrong.
+        if let model = acceptModel, t.count >= 2, let list = cands, let best = list.first, !Engine.neverSubstitute.contains(best.key) {
+            let sure = model.probability(evidence(typed: typed, lower: lower, t: t, ctx: ctx, list: list))
+            let top = differing(pattern.apply(to: best.display), from: typed)
+            if let fix = ruled {
+                if fix == top, sure < Engine.acceptVeto { return nil }
+            } else if sure >= Engine.acceptRescue, user.count(lower) == 0 { return top } // not a word they have left standing
+        }
+        if let fix = ruled { return fix }
         // A letter typed too early ("ihim", "ethe") is a second reading, tried only when the ordinary one finds
         // nothing to fix: it may add a correction, never change one ("ucut" stays "uncut").
         guard t.count <= KeyboardModel.earlyMax, keyboard.typedEarly(t) else { return nil }
@@ -628,6 +644,54 @@ public final class Engine {
         let lower = normalize(word)
         guard let t = encode(lower) else { return [] }
         return corrections(lower: lower, t: t, ctx: makeContext(context)).map { ($0.key, $0.score, $0.cost) }
+    }
+
+    /// The names of the numbers `evidence` returns, in order.
+    public static let evidenceNames = ["cost", "lead", "costGap", "common", "length", "lengthChange", "oddTriples", "swap",
+                                       "capital", "sentenceStart", "fit", "rivals", "twoWords", "firstLetter", "costShare",
+                                       "pairSeen", "typedFit"]
+
+    /// What is known about the best correction of a word that is not a word, as numbers: the evidence a decision
+    /// to change it can be learned from. Nil when the word is known or nothing is found.
+    public func evidence(typed: String, context: [String]) -> (best: String, numbers: [Float])? {
+        let lower = normalize(typed)
+        guard let t = encode(lower), t.count >= 2, t.count <= 24, lexicon.index[lower] == nil else { return nil }
+        let ctx = makeContext(context)
+        let list = corrections(lower: lower, t: t, ctx: ctx)
+        guard let best = list.first else { return nil }
+        return (best.key, evidence(typed: typed, lower: lower, t: t, ctx: ctx, list: list))
+    }
+
+    /// The model's probability that the best correction of `typed` is right, for diagnostics.
+    public func acceptProbability(typed: String, context: [String]) -> Float? {
+        guard let model = acceptModel, let e = evidence(typed: typed, context: context) else { return nil }
+        return model.probability(e.numbers)
+    }
+
+    private func evidence(typed: String, lower: String, t: [UInt8], ctx: Ctx, list: [Candidate]) -> [Float] {
+        let best = list[0]
+        let bi = lexicon.index[best.key]
+        let second = list.count > 1 ? list[1] : nil
+        let pair: Float = { if let b = ctx.b, let i = bi, lexicon.conv2[Lexicon.key(b, i)] != nil { return 1 }; return 0 }()
+        return [
+            best.cost,
+            second.map { min(best.score - $0.score, 10) } ?? 10,
+            second.map { min($0.cost - best.cost, 3) } ?? 3,
+            bi.map { lexicon.logP[Int($0)] } ?? -20,
+            Float(t.count),
+            Float(best.key.utf8.count - t.count),
+            Float(min(lexicon.oddTrigrams(t), 3)),
+            isSwap(best.key, lower) ? 1 : 0,
+            CasePattern(typed) == .capitalized ? 1 : 0,
+            ctx.prev == Lexicon.startToken || ctx.prev == nil ? 1 : 0,
+            log(max(probability(best.key, bi, ctx), 1e-12)),
+            Float(min(list.filter { $0.cost <= best.cost + 0.3 }.count, 5)),
+            best.key.contains(" ") ? 1 : 0,
+            best.key.utf8.first == lower.utf8.first ? 1 : 0,
+            best.cost / KeyboardModel.maxCost(length: t.count),
+            pair,
+            log(max(probability(lower, nil, ctx), 1e-12)),
+        ]
     }
 
     /// Ranked corrections with scores, for diagnostics.
