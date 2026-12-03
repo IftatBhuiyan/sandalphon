@@ -70,24 +70,25 @@ fixed next to nothing more while changing a few more words wrongly; a pause befo
 inside an unfamiliar name typed correctly, and discounting it damaged those. A pause where a letter is missing is both common (most
 missing letters have one) and specific about where the letter goes.
 
-**Result** on `tune.tsv` (135,541 sentences, 16,511 mistakes, 917,333 correctly typed words):
+**Result** on `tune.tsv` (135,541 sentences, 16,511 mistakes, 917,333 correctly typed words), with the language
+data and engine of December 2026:
 
 | | fixed | changed to the wrong word | left | correct words damaged | sentences with a mistake that came out right | µs per key |
 |---|---|---|---|---|---|---|
-| without timing | 48.7% | 3.7% (611) | 47.6% | 523 | 45.3% | 48.2 |
-| with timing | 49.8% | 3.6% (588) | 46.6% | 523 | 46.3% | 49.1 |
-| with timing, median of the gaps so far | 49.5% | 3.6% | 46.9% | 523 | 45.9% | 49.0 |
+| without timing | 49.1% (8,106) | 3.3% (544) | 47.6% | 258 | 45.6% | 47.4 |
+| with timing | 49.9% (8,239) | 3.2% (528) | 46.9% | 258 | 46.4% | 48.1 |
+| with timing, median of the gaps so far | 49.7% (8,212) | 3.2% (527) | 47.1% | 258 | 46.2% | |
 
 | mistake | n | fixed without | fixed with |
 |---|---|---|---|
-| letter missing | 2,180 | 65.7% | 71.3% |
-| last letter missing | 1,678 | 25.6% | 27.9% |
-| one of a double letter missing | 352 | 67.0% | 68.5% |
-| several slips | 1,805 | 13.0% | 14.2% |
-| what was typed is not a word | 11,614 | 64.8% | 66.0% |
-| what was typed is a word | 4,897 | 10.6% | 11.4% |
+| letter missing | 2,180 | 67.7% | 72.3% |
+| last letter missing | 1,678 | 25.4% | 27.2% |
+| one of a double letter missing | 352 | 69.9% | 70.2% |
+| several slips | 1,805 | 13.4% | 14.6% |
+| what was typed is not a word | 11,614 | 64.9% | 65.9% |
+| what was typed is a word | 4,897 | 11.5% | 12.0% |
 
-The other kinds move by 0.2 points or less. (Time per key is from 8,000 of the sentences run on their own; the
+The other kinds move by 0.2 points or less. (Time per key is from 8,000 of the sentences, three alternating runs; the
 search for candidates is untouched, and the extra is the second costing of a few of them.) The table was learned from `learn.tsv` and the two strengths were
 set on `tune.tsv`, so this is a development result, not a held-out one; `test.tsv` has not been used. The gain
 is smaller with the running median because each sentence here is typed cold, and the first eight gaps of a
