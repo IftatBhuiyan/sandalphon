@@ -8,6 +8,14 @@ import Foundation
 struct KeyboardModel {
     static var transposition: Float = ProcessInfo.processInfo.environment["SANDALPHON_TRANS"].flatMap(Float.init) ?? 0.5
     static let firstLetterMultiplier: Float = 1.4
+    /// A letter typed too early: the cost of that stray key in the middle of a word, at its start, and how
+    /// many letters ahead its real place may be.
+    static var early: Float = ProcessInfo.processInfo.environment["SANDALPHON_EARLY"].flatMap(Float.init) ?? 0.6
+    static var earlyFirst: Float = ProcessInfo.processInfo.environment["SANDALPHON_EARLY_FIRST"].flatMap(Float.init) ?? 0.84
+    /// The longest word it is looked for in. In a longer one a repeated letter a few places on is ordinary
+    /// spelling ("alate", "preprint").
+    static let earlyMax = 4
+    static var earlyReach: Int = ProcessInfo.processInfo.environment["SANDALPHON_EARLY_REACH"].flatMap(Int.init) ?? 3
 
     /// sub[intended * 27 + typed]
     let sub: [Float]
@@ -47,7 +55,7 @@ struct KeyboardModel {
     }
 
     /// Cost of each typed character being a stray extra keypress.
-    func extraCosts(_ t: [UInt8]) -> [Float] {
+    func extraCosts(_ t: [UInt8], early: Bool = false) -> [Float] {
         var out = [Float](repeating: 0.95, count: t.count)
         for j in 0..<t.count {
             if j > 0 && t[j] == t[j - 1] {
@@ -56,8 +64,22 @@ struct KeyboardModel {
                 out[j] = 0.7
             }
             if j == 0 { out[j] *= KeyboardModel.firstLetterMultiplier }
+            // A letter typed too early: the finger for a letter that is coming up gets there first ("ihim").
+            let ahead = (j + 2 < t.count && t[j] == t[j + 2]) || (KeyboardModel.earlyReach >= 3 && j + 3 < t.count && t[j] == t[j + 3])
+            // Letters taking turns ("uhuh", "ahaha") are meant.
+            let turns = (j + 3 < t.count && t[j] == t[j + 2] && t[j + 1] == t[j + 3]) || (j > 0 && j + 2 < t.count && t[j] == t[j + 2] && t[j - 1] == t[j + 1])
+            if early, t.count <= KeyboardModel.earlyMax, ahead, !turns, (j == 0 || t[j] != t[j - 1]), j + 1 < t.count, t[j] != t[j + 1] {
+                let c = j == 0 ? KeyboardModel.earlyFirst : KeyboardModel.early
+                if c < out[j] { out[j] = c }
+            }
         }
         return out
+    }
+
+    /// Whether `t` holds a key that `extraCosts` would take for a letter typed too early.
+    func typedEarly(_ t: [UInt8]) -> Bool {
+        let plain = extraCosts(t), early = extraCosts(t, early: true)
+        return zip(plain, early).contains { $0 != $1 }
     }
 
     /// Cost of the typist leaving out intended character `c` at intended position `pos`.
