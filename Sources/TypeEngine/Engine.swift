@@ -81,6 +81,9 @@ public final class Engine {
     /// Four to seven letters with two slips at once ("wokrrd"), under the same stricter conditions.
     var midSlips: Float = env("SANDALPHON_MID_SLIPS") ?? 1.2
     var acceptModel: AcceptModel?
+    var lookBackModel: AcceptModel?
+    static var lookBackRescue: Float = ProcessInfo.processInfo.environment["SANDALPHON_LB_RESCUE"].flatMap(Float.init) ?? 0.97
+    static var lookBackVeto: Float = ProcessInfo.processInfo.environment["SANDALPHON_LB_VETO"].flatMap(Float.init) ?? 0
     static var acceptRescue: Float = ProcessInfo.processInfo.environment["SANDALPHON_RESCUE"].flatMap(Float.init) ?? 0.9
     static var acceptVeto: Float = ProcessInfo.processInfo.environment["SANDALPHON_VETO"].flatMap(Float.init) ?? 0.7
     var midSlipsFrom: Int = 5
@@ -133,6 +136,7 @@ public final class Engine {
         }
         if ProcessInfo.processInfo.environment["SANDALPHON_NO_ACCEPT"] == nil {
             acceptModel = AcceptModel(url: dataDirectory.appendingPathComponent("decision.txt"))
+            lookBackModel = AcceptModel(url: dataDirectory.appendingPathComponent("lookback.txt"))
         }
         if let v = ProcessInfo.processInfo.environment["SANDALPHON_ALPHA"].flatMap(Float.init) { alpha = v }
         if let v = ProcessInfo.processInfo.environment["SANDALPHON_GAMMA"].flatMap(Float.init) { gamma = v }
@@ -876,6 +880,35 @@ public final class Engine {
     }
 
     public func reconsider(typed: String, current: String, left: [String], right: [String]) -> String? {
+        var numbers: [Float]?, top: String?
+        let ruled = lookBack(typed: typed, current: current, left: left, right: right, numbers: &numbers, top: &top)
+        // What was learned from real typing has a say here too, for a real word left as typed ("form" for "from").
+        guard let model = lookBackModel, let numbers, let top else { return ruled }
+        let sure = model.probability(numbers)
+        if let fix = ruled { return fix.lowercased() == top.lowercased() && sure < Engine.lookBackVeto ? nil : fix }
+        // Not for a word and its own longer or shorter form ("reconfigure", "reconfigured"): which of those is
+        // meant is grammar, and the words around say too little about it.
+        let a = normalize(typed), b = top.lowercased()
+        if a.hasPrefix(b) || b.hasPrefix(a) { return nil }
+        return sure >= Engine.lookBackRescue && user.count(a) == 0 ? top : nil
+    }
+
+    /// The names of the numbers `lookBackEvidence` returns, in order.
+    public static let lookBackNames = ["cost", "fitGain", "leftGain", "rightGain", "common", "typedCommon", "length", "swap",
+                                       "sameLength", "firstLetter", "leftPair", "rightPair", "typedLeftPair", "typedRightPair",
+                                       "lead", "twoAfter", "sentenceStart", "capital"]
+
+    /// For learning the look-back decision: the best other word for a real word left as typed, what is known
+    /// about it as numbers, and what the rules alone do.
+    public func lookBackEvidence(typed: String, left: [String], right: [String]) -> (best: String, numbers: [Float], ruled: String?)? {
+        var numbers: [Float]?, top: String?
+        let ruled = lookBack(typed: typed, current: typed, left: left, right: right, numbers: &numbers, top: &top)
+        guard let numbers, let top else { return nil }
+        return (top.lowercased(), numbers, ruled)
+    }
+
+    private func lookBack(typed: String, current: String, left: [String], right: [String],
+                          numbers: inout [Float]?, top: inout String?) -> String? {
         let lowerTyped = normalize(typed), lowerCurrent = normalize(current)
         guard let r1 = right.first, let r1i = lexicon.index[r1], typed.count >= 2, typed.count <= 24,
               let t = encode(lowerTyped), !user.keep.contains(lowerTyped), !user.keep.contains(lowerCurrent),
@@ -917,6 +950,7 @@ public final class Engine {
         let currentScore = gamma * fit(lowerCurrent, currentIndex) - alpha * currentCost
 
         var best: (word: Int32, score: Float)?
+        var second: Float = -.infinity // the next best score, for how far ahead the best is
         // Once a word has been corrected, a second opinion may only pick a spelling about as close to what was
         // typed as the first one; a better-fitting but more distant word (their -> this) is a different word.
         let costCeiling: Float = lowerCurrent == lowerTyped ? .infinity : currentCost + 0.3
@@ -924,9 +958,24 @@ public final class Engine {
             && !Engine.neverSubstitute.contains(lexicon.words[Int(ci)]) {
             // A different word needs evidence from both sides, not just a common neighbour.
             let score = gamma * fit(lexicon.words[Int(ci)], ci) - alpha * cost
-            if best == nil || score > best!.score { best = (ci, score) }
+            if best == nil || score > best!.score { second = best?.score ?? second; best = (ci, score) } else if score > second { second = score }
         }
         guard let best, lexicon.logP[Int(best.word)] > -16.5 else { return nil }
+        if typedKnown, lowerCurrent == lowerTyped, let ti = lexicon.index[lowerTyped] {
+            let bw = lexicon.words[Int(best.word)]
+            let leftGain = log(probability(bw, best.word, ctx)) - log(probability(lowerTyped, ti, ctx))
+            let fitGain = fit(bw, best.word) - fit(lowerTyped, ti)
+            func pair(_ a: Int32?, _ b: Int32?) -> Float { if let a, let b, lexicon.conv2[Lexicon.key(a, b)] != nil { return 1 }; return 0 }
+            numbers = [
+                costs[best.word] ?? 3, fitGain, leftGain, fitGain - leftGain,
+                lexicon.logP[Int(best.word)], lexicon.logP[Int(ti)], Float(t.count),
+                isSwap(bw, lowerTyped) ? 1 : 0, bw.utf8.count == t.count ? 1 : 0, bw.utf8.first == lowerTyped.utf8.first ? 1 : 0,
+                pair(ctx.b, best.word), pair(best.word, r1i), pair(ctx.b, ti), pair(ti, r1i),
+                min(best.score - second, 10), r2i == nil ? 0 : 1,
+                ctx.prev == Lexicon.startToken || ctx.prev == nil ? 1 : 0, CasePattern(typed) == .capitalized ? 1 : 0,
+            ]
+            top = CasePattern(current).apply(to: lexicon.displayForm(best.word))
+        }
         // A capitalised word nobody knows is a name before it is a slip ("Kevyn"): as when it was first typed,
         // only a plain single slip is taken from it.
         if CasePattern(typed) == .capitalized, !typedKnown, lowerCurrent == lowerTyped, t.count < 8,

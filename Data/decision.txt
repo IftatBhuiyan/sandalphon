@@ -1,5 +1,5 @@
 # Learned from real typing (136M Keystrokes dataset, Dhakal et al., CHI 2018, with the authors' permission):
-# how likely the best correction of a word that is not a word is the word that was meant. Thresholds and
+# the chance that the best correction (decision.txt) or the best other word in look-back (lookback.txt) is right. Thresholds and
 # weights only. Made by scripts/learn_decision.py; read by Sources/TypeEngine/AcceptModel.swift.
 features cost lead costGap common length lengthChange oddTriples swap capital sentenceStart fit rivals twoWords firstLetter costShare pairSeen typedFit
 base 0.630571
