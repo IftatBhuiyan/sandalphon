@@ -398,6 +398,15 @@ final class TypingTests: XCTestCase {
         XCTAssertEqual(t.simulate(typing: "it was recieve \u{8}"), "it was recieve ")
         XCTAssertEqual(t.engine.user.count("receive"), 0)
         XCTAssertEqual(t.engine.user.count("recieve"), 1)
+        // A semicolon fix on a stem that was already in the field, undone: an earlier use of the stem stays.
+        let d = session()
+        _ = d.simulate(typing: "I met don today ")
+        var field = "you don"
+        d.seed(textBeforeCaret: field)
+        for ch in ";t \u{8}" { d.type(ch, into: &field) }
+        XCTAssertEqual(field, "you don;t ")
+        XCTAssertEqual(d.engine.user.count("don"), 1)
+        XCTAssertEqual(d.engine.user.count("don't"), 0)
     }
 
     func testWhatHoldsARepairBackSurvivesARelaunch() {

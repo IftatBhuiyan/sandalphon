@@ -335,7 +335,12 @@ public final class TypingSession {
             edit = Edit(deleteCount: typed.count, insert: mended, repostKey: true)
             if !ch.isNewline { lastCorrection = (typed, mended, String(ch), false) }
             // The stem was learned as a word at the semicolon; it is the whole word that was typed.
-            if learningEnabled { engine.relearn(from: stem, to: mended, context: context) }
+            // (A stem that was only read from the field was not learned, so there is nothing of it to take back.)
+            if learningEnabled {
+                if lastCommitFromField { engine.learn(word: mended, context: context) }
+                else { engine.relearn(from: stem, to: mended, context: context) }
+            }
+            lastCommitFromField = false
             context.append(normalize(mended))
             if context.count > 3 { context.removeFirst(context.count - 3) }
             committed = mended
