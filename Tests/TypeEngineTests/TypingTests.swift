@@ -11,6 +11,30 @@ final class TypingTests: XCTestCase {
         TypingSession(engine: try! Engine(lexicon: Self.shared.lexicon, dataDirectory: Self.dataDir))
     }
 
+    func testAFixRetypesOnlyTheLettersThatDiffer() {
+        // In an app that draws slowly a whole word deleted and typed again is seen half done.
+        let s = session()
+        s.capitalizeSentences = false
+        s.seed(textBeforeCaret: "")
+        for ch in "recieve" { s.character(ch) }
+        XCTAssertEqual(s.delimiter(" "), Edit(deleteCount: 4, insert: "eive", repostKey: true))
+        // Undoing it puts back only what changed, too.
+        XCTAssertEqual(s.backspace(), Edit(deleteCount: 5, insert: "ieve ", repostKey: false))
+        // A fix to an earlier word: the letters it shares with what was there stay.
+        var buffer = ""
+        let r = session()
+        r.capitalizeSentences = false
+        r.seed(textBeforeCaret: "")
+        var fixes: [TypingSession.RetroFix] = []
+        for ch in "we got it form the store today " {
+            if let tail = r.pendingRetroTail { r.confirmRetro(matches: buffer.hasSuffix(tail)) }
+            if let fix = r.takeRetro() { fixes.append(fix) }
+            r.type(ch, into: &buffer)
+        }
+        XCTAssertEqual(fixes.map(\.shared), [1])
+        XCTAssertEqual(fixes.first?.insert, "from")
+    }
+
     /// Spelling only, so those tests read as typed.
     func type(_ s: String) -> String {
         let session = session()
@@ -368,7 +392,7 @@ final class TypingTests: XCTestCase {
         s.character("t"); s.character("e"); s.character("h")
         XCTAssertNil(s.delimiter(" "), "unknown surroundings: do not touch the first token")
         s.character("t"); s.character("e"); s.character("h")
-        XCTAssertEqual(s.delimiter(" ")?.insert, "the")
+        XCTAssertEqual(s.delimiter(" "), Edit(deleteCount: 2, insert: "he", repostKey: true))
     }
 
     func testSpeed() {

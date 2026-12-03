@@ -18,6 +18,15 @@ public struct Edit: Equatable {
         self.insert = insert
         self.repostKey = repostKey
     }
+
+    /// The same change, made with as few keys as it takes. `old` is the text being replaced: the letters it
+    /// shares with the new text at the start are left where they are, so "ger" becomes "get" by retyping one
+    /// letter. In an app that draws slowly, a whole word deleted and typed again is seen half done.
+    public func sparing(_ old: String) -> Edit {
+        guard old.count == deleteCount else { return self }
+        let shared = zip(old, insert).prefix { $0 == $1 }.count
+        return Edit(deleteCount: deleteCount - shared, insert: String(insert.dropFirst(shared)), repostKey: repostKey)
+    }
 }
 
 /// Follows what is being typed, one key at a time, and decides when to correct or suggest.
@@ -314,7 +323,7 @@ public final class TypingSession {
             docRemove(typed.count)
             record(original: typed, replacement: mended, typed: typed, start: doc.count)
             doc += mended
-            edit = Edit(deleteCount: typed.count, insert: mended, repostKey: true)
+            edit = Edit(deleteCount: typed.count, insert: mended, repostKey: true).sparing(typed)
             if !ch.isNewline { lastCorrection = (typed, mended, String(ch), false) }
             // The stem was learned as a word at the semicolon; it is the whole word that was typed.
             if learningEnabled { engine.relearn(from: stem, to: mended, context: context) }
@@ -349,7 +358,7 @@ public final class TypingSession {
                 replacedPrevious = true
             }
             if final != word || replacedPrevious {
-                edit = Edit(deleteCount: deleteCount, insert: final, repostKey: true)
+                edit = Edit(deleteCount: deleteCount, insert: final, repostKey: true).sparing(original)
                 // The text before the caret no longer matches the keys typed, so nothing up to the next space
                 // can be a shortcut ("dont,x" after "dont" became "don't").
                 if !ch.isWhitespace {
@@ -485,7 +494,7 @@ public final class TypingSession {
             dirty = true
             rawToken = lc.delimiter.first?.isWhitespace == true ? "" : lc.original + lc.delimiter
             return Edit(deleteCount: lc.replacement.count + lc.delimiter.count,
-                        insert: lc.original + lc.delimiter, repostKey: false)
+                        insert: lc.original + lc.delimiter, repostKey: false).sparing(lc.replacement + lc.delimiter)
         }
         if let lc = lastCorrection, word.isEmpty {
             lastCorrection = nil
@@ -503,7 +512,7 @@ public final class TypingSession {
             doc += lc.original + lc.delimiter
             refresh()
             return Edit(deleteCount: lc.replacement.count + lc.delimiter.count,
-                        insert: lc.original + lc.delimiter, repostKey: false)
+                        insert: lc.original + lc.delimiter, repostKey: false).sparing(lc.replacement + lc.delimiter)
         }
         lastCorrection = nil
         if !rawToken.isEmpty { rawToken.removeLast() }
@@ -560,6 +569,8 @@ public final class TypingSession {
         public let deleteCount: Int
         public let insert: String
         public let tail: String
+        /// How many letters at the start of the old text and of `insert` are the same, and so need not be typed again.
+        public var shared = 0
 
         /// Whether the change can be made by deleting back to it and typing the rest again, so the caret
         /// never has to travel. Only for a short stretch of plain text on one line: typing anything else
@@ -614,7 +625,8 @@ public final class TypingSession {
             context[slot] = normalize(pending.text)
         }
         if after == 0, spaceRun == 1 { prevRaw = pending.text }
-        return RetroFix(back: back, deleteCount: span.text.count, insert: pending.text, tail: String(chars[end...]))
+        return RetroFix(back: back, deleteCount: span.text.count, insert: pending.text, tail: String(chars[end...]),
+                        shared: zip(span.text, pending.text).prefix { $0 == $1 }.count)
     }
 
     /// Re-examines the last few finished words in the light of what followed them.
@@ -747,7 +759,8 @@ public final class TypingSession {
         }
         shiftHistory(after: start, by: delta, replacing: nil)
         let back = doc.count - (start + entry.original.count)
-        return RetroFix(back: back, deleteCount: entry.replacement.count, insert: entry.original, tail: String(doc.suffix(back)))
+        return RetroFix(back: back, deleteCount: entry.replacement.count, insert: entry.original, tail: String(doc.suffix(back)),
+                        shared: zip(entry.replacement, entry.original).prefix { $0 == $1 }.count)
     }
 
     private func clearRun() {
