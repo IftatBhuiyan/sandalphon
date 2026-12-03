@@ -417,8 +417,10 @@ public final class Engine {
         }
         // The extra reach is for keys hit wrong or out of order, which leave the length as it was; and a letter
         // held down ("grrrr") is not a slip.
-        if best.cost > usual, t.count >= midSlipsFrom, t.count < 8,
-           best.key.utf8.count != t.count || (2..<t.count).contains(where: { t[$0] == t[$0 - 1] && t[$0] == t[$0 - 2] }) { return nil }
+        if best.cost > usual, t.count >= midSlipsFrom, t.count < 8 {
+            if best.key.utf8.count != t.count { return nil }
+            for k in 2..<t.count where t[k] == t[k - 1] && t[k] == t[k - 2] { return nil }
+        }
         if best.cost > usual, t.count >= 4 {
             if list.count > 1, best.score - list[1].score < margin * (t.count >= 8 ? 2 : midSlipsMargin) { return nil }
             if lexicon.oddTrigrams(t) == 0 { return nil }
