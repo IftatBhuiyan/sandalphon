@@ -382,6 +382,24 @@ final class TypingTests: XCTestCase {
         XCTAssertEqual(s.engine.user.count("merovelle"), 2)
     }
 
+    func testUndoTakesBackWhatItPutThere() {
+        // A word read from the field, given its capital, and the capital undone: still not this person's word.
+        let s = session()
+        var buffer = "merovelle"
+        s.seed(textBeforeCaret: buffer)
+        s.type(" ", into: &buffer)
+        XCTAssertEqual(buffer, "Merovelle ")
+        s.type("\u{8}", into: &buffer)
+        XCTAssertEqual(buffer, "merovelle ")
+        XCTAssertEqual(s.engine.user.count("merovelle"), 0)
+        // A correction undone with Delete leaves no use of the word it had put there.
+        let t = session()
+        t.capitalizeSentences = false
+        XCTAssertEqual(t.simulate(typing: "it was recieve \u{8}"), "it was recieve ")
+        XCTAssertEqual(t.engine.user.count("receive"), 0)
+        XCTAssertEqual(t.engine.user.count("recieve"), 1)
+    }
+
     func testWhatHoldsARepairBackSurvivesARelaunch() {
         func reopened(_ s: TypingSession) -> TypingSession {
             let data = try! JSONEncoder().encode(s.engine.user.persisted())

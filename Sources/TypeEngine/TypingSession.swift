@@ -536,8 +536,17 @@ public final class TypingSession {
             }
             let parts = lc.replacement.split(separator: " ").count
             context.removeLast(min(parts, context.count))
-            // The same word again, only without its capital: it was counted when first typed, so not twice.
-            if learningEnabled, onlyCapital { engine.unlearn(word: lc.original, context: context) }
+            // What was put there is no longer in the text, so its use is taken back; that covers the same word
+            // again, only without its capital, which would otherwise be counted twice.
+            if learningEnabled, !lastCommitFromField {
+                var before = context
+                for part in lc.replacement.split(separator: " ") {
+                    engine.unlearn(word: String(part), context: before)
+                    before.append(normalize(String(part)))
+                }
+            }
+            // A word that was only read from the field stays unlearned when its correction is undone.
+            wordFromField = lastCommitFromField
             commit(lc.original)
             dirty = lc.delimiter != " "
             afterSpace = lc.delimiter == " "
@@ -871,12 +880,15 @@ public final class TypingSession {
     /// The word in progress is as it was read from the field: no letter of it was typed here, so finishing it
     /// (a space after a word someone else wrote) is not this person using the word.
     private var wordFromField = false
+    /// Whether the word committed last was such a word.
+    private var lastCommitFromField = false
 
     private func commit(_ text: String) {
         for part in text.split(separator: " ") {
             if learningEnabled, !wordFromField { engine.learn(word: String(part), context: context) }
             context.append(normalize(String(part)))
         }
+        lastCommitFromField = wordFromField
         wordFromField = false
         if context.count > 3 { context.removeFirst(context.count - 3) }
     }

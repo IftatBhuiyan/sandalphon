@@ -223,6 +223,7 @@ public final class UserModel: Codable {
         }
         trim(&bigrams, limit: 60_000)
         trim(&trigrams, limit: 60_000)
-        if words.count > 40_000 { words = words.filter { $0.value > 1 } }
+        // (One use of a word that has a repair is what holds that repair back, so it stays.)
+        if words.count > 40_000 { words = words.filter { $0.value > 1 || fixes[$0.key] != nil } }
     }
 }
