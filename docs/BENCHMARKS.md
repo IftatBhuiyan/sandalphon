@@ -40,7 +40,7 @@ reports it on the development half; a release reports it on the half kept unseen
 
 | | Target | 1.3.0 plus later fixes (development half) |
 |---|---|---|
-| Mistakes that are not words (`teh`, `wokrrd`), fixed | about 90% | 64.9% |
+| Mistakes that are not words (`teh`, `wokrrd`), fixed | about 90% | 65.0% |
 | Mistakes that are real words (`form` for `from`), fixed | about 50% | 9.1% |
 | Wrong changes per 1,000 words typed | 1 or fewer | 2.49 |
 | Correctly typed words damaged | 0.14% or less | 0.161% |
