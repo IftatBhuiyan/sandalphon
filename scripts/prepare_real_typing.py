@@ -13,8 +13,8 @@ It then shuffles final.tsv with a fixed seed and writes two files of 40,000 sent
 40,000 without: bench-dev.tsv to develop against, and bench-test.tsv to keep unseen for reporting.
 
 The dataset (https://userinterfaces.aalto.fi/136Mkeystrokes/) is free for non-commercial use with attribution
-(Dhakal, Feit, Kristensson and Oulasvirta, CHI 2018). Keep OUT_DIR outside the repository: neither the data nor
-anything derived from it belongs in it.
+(Dhakal, Feit, Kristensson and Oulasvirta, CHI 2018). Keep OUT_DIR outside the repository: none of these files
+belong in it. (Only aggregate statistics do, with the authors' permission: see scripts/learn_error_costs.py.)
 """
 import os, random, re, sys, zipfile, collections
 

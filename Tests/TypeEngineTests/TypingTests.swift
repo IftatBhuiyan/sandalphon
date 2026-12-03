@@ -781,7 +781,9 @@ final class TypingTests: XCTestCase {
         let s = session()
         // Two slips in a middling word, when nothing else is close and the letters as typed could not be a word.
         XCTAssertEqual(s.simulate(typing: "it needs to be wokrrd on "), "It needs to be worked on ")
-        XCTAssertEqual(s.simulate(typing: "need an upgrafr soon "), "Need an upgrade soon ")
+        // With the learned costs d->f and e->r come to 1.23, past the 1.2 allowed for two slips (1.3 measured no
+        // better and damaged a few more words), so this one is left as typed.
+        XCTAssertEqual(s.simulate(typing: "need an upgrafr soon "), "Need an upgrafr soon ")
         // A letter typed too early, before its place.
         XCTAssertEqual(s.simulate(typing: "what to show ihim "), "What to show him ")
         XCTAssertEqual(s.simulate(typing: "looks, bht ethe words "), "Looks, but the words ")
