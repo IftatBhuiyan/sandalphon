@@ -7,7 +7,7 @@
 <p align="center">
   <a href="https://github.com/IftatBhuiyan/sandalphon/releases/latest"><img src="https://img.shields.io/github/v/release/IftatBhuiyan/sandalphon" alt="Latest release"></a>
   <a href="https://github.com/IftatBhuiyan/sandalphon/actions/workflows/ci.yml"><img src="https://github.com/IftatBhuiyan/sandalphon/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
+  <a href="#licence"><img src="https://img.shields.io/badge/code-MIT-blue" alt="Code: MIT license"></a>
 </p>
 
 Sandalphon replaces the built-in macOS autocorrect in every app: Notes, Mail, browsers, chat apps. You type;
@@ -163,5 +163,9 @@ first.
 
 ## Licence
 
-The code is [MIT licensed](LICENSE). The language data comes from several sources with their own terms,
-listed in [Data/README.md](Data/README.md).
+The code is [MIT licensed](LICENSE). The language data in `Data/` is not covered by that licence: each file keeps
+the terms of its source. The conversational model (`conv_vocab.txt`, `conv2.bin`, `conv3.bin`) and
+`misspellings_wikipedia.txt` are derived from Wikipedia and shared under
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/); the word lists come from SymSpell (MIT) and
+SCOWL (its own permissive licence). [Data/README.md](Data/README.md) lists every source, its licence and the
+attribution, and is copied into the app as `Sandalphon.app/Contents/Resources/Data/README.md`.
