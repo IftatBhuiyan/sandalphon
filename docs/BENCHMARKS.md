@@ -40,10 +40,10 @@ reports it on the development half; a release reports it on the half kept unseen
 
 | | Target | 1.3.0 plus later fixes (development half) |
 |---|---|---|
-| Mistakes that are not words (`teh`, `wokrrd`), fixed | about 90% | 65.0% |
-| Mistakes that are real words (`form` for `from`), fixed | about 50% | 9.1% |
-| Wrong changes per 1,000 words typed | 1 or fewer | 2.49 |
-| Correctly typed words damaged | 0.14% or less | 0.161% |
+| Mistakes that are not words (`teh`, `wokrrd`), fixed | about 90% | 65.2% |
+| Mistakes that are real words (`form` for `from`), fixed | about 50% | 9.9% |
+| Wrong changes per 1,000 words typed | 1 or fewer | 1.78 |
+| Correctly typed words damaged | 0.14% or less | 0.103% |
 | Engine time per key | no slower | 64 to 82 µs between runs on the same Mac |
 | Visible glitches in real apps | none | not yet measured |
 
@@ -52,7 +52,7 @@ dataset). A wrong change is a mistake turned into a different wrong word, a corr
 added or split (charged to the mistake when the sentence has one, once). The figure is only given when the
 run holds both kinds of sentence. The benchmark file holds as many sentences with a mistake as without, but in real typing only
 about an eighth of correct words (12.6%) sit in a sentence that has a mistake, and those are damaged more often.
-So the rates are weighed back to what a person would meet: today 0.78 wrong changes to mistakes and 1.71 to
+So the rates are weighed back to what a person would meet: today 0.70 wrong changes to mistakes and 1.08 to
 correct words, per 1,000 words. `--mistakes-per-1000` and `--correct-words-beside-a-mistake` change the two
 weights. The fourth row is the plain rate over the file as it is mixed, kept so it can be compared with earlier
 releases.
@@ -61,7 +61,7 @@ What is known about the targets so far:
 
 - **Not-a-word mistakes.** For 4% of them the word that was meant is not in the dictionary (names such as
   `sanaa`). That is a measure of coverage, not a limit: the engine already leaves most such words alone.
-- **Real-word mistakes.** These are 28% of all mistakes. Counts of neighbouring words fix 9% of them; the rest
+- **Real-word mistakes.** These are 28% of all mistakes. Counts of neighbouring words fix 10% of them; the rest
   mostly turn on the meaning of the sentence. Whether a model that reads the whole sentence reaches 50% is not
   yet measured.
 - **Damage.** Most of it on this data is a dozen names and informal words that the sentence pool repeats
