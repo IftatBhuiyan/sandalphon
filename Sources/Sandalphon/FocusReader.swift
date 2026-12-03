@@ -103,7 +103,8 @@ final class FocusReader {
             let behind = tail.count == back ? (tail as NSString).length : back
             let start = range.location - behind - extra - length
             guard start >= 0, let whole = rangeValue(start, expectedLength), let r = rangeValue(start, length),
-                  parameterized(el, kAXStringForRangeParameterizedAttribute as String, whole) as? String == expected else { continue }
+                  (parameterized(el, kAXStringForRangeParameterizedAttribute as String, whole) as? String)?
+                      .replacingOccurrences(of: "\u{2019}", with: "'") == expected.replacingOccurrences(of: "\u{2019}", with: "'") else { continue }
             guard let b = rect(parameterized(el, kAXBoundsForRangeParameterizedAttribute as String, r)), b.height > 1 else { return nil }
             // Native text views report the font; web content usually does not.
             var font: NSFont?

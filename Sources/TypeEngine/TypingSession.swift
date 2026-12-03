@@ -389,7 +389,9 @@ public final class TypingSession {
                 replacedPrevious = true
             }
             if final != word || replacedPrevious {
-                edit = Edit(deleteCount: deleteCount, insert: final, repostKey: true).sparing(original)
+                edit = Edit(deleteCount: deleteCount, insert: final, repostKey: true)
+                // (Not for a two-word fix: what stands between the two words in the field may be a tab.)
+                if !replacedPrevious { edit = edit?.sparing(original) }
                 // The text before the caret no longer matches the keys typed, so nothing up to the next space
                 // can be a shortcut ("dont,x" after "dont" became "don't").
                 if !ch.isWhitespace {
