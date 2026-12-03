@@ -196,6 +196,8 @@ def main():
     TMP = tmp = os.path.join(out, "chunks")
     shutil.rmtree(tmp, ignore_errors=True)
     os.makedirs(tmp)
+    # A manifest left by build_conv_model.sh describes the counts that were here, not the ones about to be written.
+    if os.path.exists(os.path.join(out, "manifest.txt")): os.remove(os.path.join(out, "manifest.txt"))
     for kind in ("uni", "bi", "tri"):  # a failed run must not leave an earlier run's counts looking current
         for name in (f"{kind}.txt", f"{kind}.txt.tmp"):
             if os.path.exists(os.path.join(out, name)): os.remove(os.path.join(out, name))

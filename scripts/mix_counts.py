@@ -32,7 +32,12 @@ def main():
     data, out, total = sys.argv[1], sys.argv[2], float(sys.argv[3])
     sources = [(s.rsplit(":", 1)[0], float(s.rsplit(":", 1)[1])) for s in sys.argv[4:]]
     ids, names = load_vocab(data)
+    # Like build_ngrams.py, it writes only into a folder that is new, empty or its own.
+    mark = os.path.join(out, ".mix_counts")
+    if os.path.isdir(out) and os.listdir(out) and not os.path.isfile(mark):
+        sys.exit(f"mix_counts: {out} has files and was not made by this script; give a new folder")
     os.makedirs(out, exist_ok=True)
+    open(mark, "w").close()
     shares = sum(share for _, share in sources)
     uni, scales = {}, []
     for path, share in sources:

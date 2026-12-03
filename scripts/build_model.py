@@ -71,6 +71,11 @@ def check():
         if os.path.lexists(final[n]) and not os.path.isfile(final[n]): raise RuntimeError(f"{final[n]} is not a file")
 
 
+# A run that was killed between the moves left the old files under their second names: put them back first, so
+# the three files in place are always one consistent set.
+for n in NAMES:
+    if os.path.lexists(final[n] + ".old"): os.replace(final[n] + ".old", final[n])
+
 saved = []
 try:
     with open(tmp["conv_vocab.txt"], "w") as f:

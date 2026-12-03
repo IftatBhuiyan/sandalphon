@@ -33,7 +33,7 @@ remove() {
   [[ -f $1/.build_ngrams ]] || fail "$1 was not made by build_ngrams.py; move it away and run again"
   rm -rf "$1"
 }
-trap 'for d in "$WORK"/*.part; do [[ -f $d/.build_ngrams ]] && rm -rf "$d"; done; true' EXIT  # a failed count is not kept
+trap 'for d in "$WORK/dialogue.part" "$WORK/wikipedia.part"; do [[ -f $d/.build_ngrams ]] && rm -rf "$d"; done; true' EXIT  # a failed count is not kept
 manifest() {
   echo "source $1"; shift
   for f in Data/unigrams.txt Data/wordlist.txt Data/extra.txt Data/modern.txt "$@"; do
