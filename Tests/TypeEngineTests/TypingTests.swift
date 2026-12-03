@@ -386,4 +386,36 @@ final class TypingTests: XCTestCase {
         print(String(format: "analyze: %.3f ms per keystroke", ms))
         XCTAssertLessThan(ms, 3)
     }
+
+    func testEverydaySlips() {
+        let s = session()
+        // Two slips in a middling word, when nothing else is close and the letters as typed could not be a word.
+        XCTAssertEqual(s.simulate(typing: "it needs to be wokrrd on "), "It needs to be worked on ")
+        XCTAssertEqual(s.simulate(typing: "need an upgrafr soon "), "Need an upgrade soon ")
+        // A letter typed too early, before its place.
+        XCTAssertEqual(s.simulate(typing: "what to show ihim "), "What to show him ")
+        XCTAssertEqual(s.simulate(typing: "looks, bht ethe words "), "Looks, but the words ")
+        // Real words that only look like such slips stay.
+        XCTAssertEqual(s.simulate(typing: "he said ethel was "), "He said Ethel was ")
+        XCTAssertEqual(s.simulate(typing: "read the preprint "), "Read the preprint ")
+        XCTAssertEqual(s.simulate(typing: "this sis of mine "), "This sis of mine ")
+        XCTAssertEqual(s.simulate(typing: "the coactivity was high "), "The coactivity was high ")
+        XCTAssertEqual(s.simulate(typing: "Kevyn will call tomorrow "), "Kevyn will call tomorrow ")
+        XCTAssertEqual(s.simulate(typing: "oh ahaha "), "Oh ahaha ")
+        XCTAssertEqual(s.simulate(typing: "ask anana to call "), "Ask anana to call ")
+        XCTAssertEqual(s.simulate(typing: "ask kevyn to call "), "Ask kevyn to call ")
+        XCTAssertEqual(s.simulate(typing: "ask aryyn to call "), "Ask aryyn to call ")
+        // The wider reach leaves the length alone, so identifiers and names keep theirs; a held key is meant.
+        XCTAssertEqual(s.simulate(typing: "redirect to stderr "), "Redirect to stderr ")
+        XCTAssertEqual(s.simulate(typing: "ask kevvan to call "), "Ask kevvan to call ")
+        XCTAssertEqual(s.simulate(typing: "grrrr "), "Grrrr ")
+        // Rare words the dictionary does not hold.
+        XCTAssertEqual(s.simulate(typing: "the alate ants swarm "), "The alate ants swarm ")
+        XCTAssertEqual(s.simulate(typing: "the upbid triggered an audit "), "The upbid triggered an audit ")
+        // The too-early reading never replaces a fix the ordinary one makes, nor blocks one; letters taking turns are meant.
+        XCTAssertEqual(s.simulate(typing: "leave the video ucut "), "Leave the video uncut ")
+        XCTAssertEqual(s.simulate(typing: "she aasks politely "), "She asks politely ")
+        XCTAssertEqual(s.simulate(typing: "oh uhuh "), "Oh uhuh ")
+    }
+
 }
