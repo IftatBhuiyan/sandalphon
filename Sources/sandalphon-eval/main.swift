@@ -80,9 +80,11 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
     }
     let perThousand = number("--mistakes-per-1000", 0...1000, default: 20.2)
     let besideMistake = number("--correct-words-beside-a-mistake", 0...100, default: 12.6) / 100
-    let limitValue = number("--limit", 1...1e9, default: 1e9)
-    if limitValue != limitValue.rounded() { fail("--limit needs a whole number") }
-    let limit = Int(limitValue)
+    var limit = Int.max
+    if let k = args.firstIndex(of: "--limit") {
+        guard k + 1 < args.count, let n = Int(args[k + 1]), n > 0 else { fail("--limit needs a whole number above 0") }
+        limit = n
+    }
     let shared = try Engine(lexicon: engine.lexicon, dataDirectory: dataDir)
     /// What kind of mistake turned `a` (meant) into `b` (typed).
     func kind(_ a: String, _ b: String) -> String {
@@ -179,7 +181,11 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
         // ("thankyou" made two words). Lining the words up has usually counted it already, as a mistake that came
         // out wrong or a correct word changed; only what is left over is added here.
         if produced.count > words.count {
-            let counted = words.indices.filter { out[$0] != words[$0] && out[$0] != typed[$0] }.count
+            // (Only a piece of the word that was split: an unrelated change elsewhere in the line is its own.)
+            let counted = words.indices.filter { k in
+                guard let piece = out[k], piece != words[k], piece != typed[k] else { return false }
+                return typed[k].hasPrefix(piece) || typed[k].hasSuffix(piece)
+            }.count
             let extra = max(0, produced.count - words.count - counted)
             if hadSlip { splitMistakes += extra } else { changed[1] += extra }
         }
