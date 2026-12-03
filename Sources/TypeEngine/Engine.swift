@@ -622,6 +622,14 @@ public final class Engine {
         return Analysis(suggestions: out, autocorrection: auto)
     }
 
+    /// Every correction the search finds for `word`, best first, for diagnostics: is the right word found at all,
+    /// and where does it rank.
+    public func ranked(_ word: String, context: [String]) -> [(key: String, score: Float, cost: Float)] {
+        let lower = normalize(word)
+        guard let t = encode(lower) else { return [] }
+        return corrections(lower: lower, t: t, ctx: makeContext(context)).map { ($0.key, $0.score, $0.cost) }
+    }
+
     /// Ranked corrections with scores, for diagnostics.
     public func explain(_ word: String, context: [String]) -> [String] {
         let lower = normalize(word)

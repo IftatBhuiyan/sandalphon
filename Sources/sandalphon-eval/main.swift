@@ -125,6 +125,21 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
         byForm[engine.isKnown(b) ? "what was typed is a word" : "what was typed is not a word", default: [0, 0, 0]][column] += 1
     }
     var severalLeft: [String] = []
+    // --diagnose: for every mistake not fixed, was the word that was meant found by the search at all, and where
+    // did it rank? (The words before it are taken as meant, so this is the search at its best.)
+    let diagnose = args.contains("--diagnose")
+    var why: [String: [String: Int]] = [:]
+    func miss(_ meant: String, _ was: String, _ before: [String], wrong: Bool) {
+        let list = engine.ranked(was, context: before)
+        let place = list.firstIndex { $0.key == meant }
+        var reason: String
+        if engine.isKnown(was) { reason = place == nil ? "typed is a word; meant not found" : (place == 0 ? "typed is a word; meant ranked 1st" : "typed is a word; meant ranked lower") }
+        else if !engine.isKnown(meant) { reason = "meant is not in the dictionary" }
+        else if let place { reason = place == 0 ? "found, ranked 1st, not applied" : (place < 3 ? "found, ranked 2nd-3rd" : "found, ranked 4th or lower") }
+        else { reason = "not found by the search" }
+        if wrong { reason += " [changed to another word]" }
+        for key in ["all", "kind: " + kind(meant, was), "length: " + bucket(meant)] { why[key, default: [:]][reason, default: 0] += 1 }
+    }
     let started = Date()
     var keysTyped = 0
     for line in text.split(whereSeparator: \.isNewline).prefix(limit) {
@@ -158,6 +173,7 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
                 if !engine.isKnown(typed[k]), !engine.isKnown(words[k]) { unknownMeant += 1 }
                 if out[k] == words[k] { count(words[k], typed[k], 1) } else {
                     right = false
+                    if diagnose { miss(words[k], typed[k], Array(words[..<k].suffix(3)), wrong: out[k] != typed[k]) }
                     if out[k] != typed[k] {
                         count(words[k], typed[k], 2)
                         wrongs["\(typed[k])->\(out[k] ?? "(gone)") (\(words[k]))", default: 0] += 1
@@ -232,6 +248,16 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
     }
     print(String(format: "  correct words damaged:                %5.3f%% [0.14%% or less]   (as the benchmark file mixes them)", 100 * damageRate))
     print(String(format: "  engine time per key:                  %5.1f µs", seconds * 1e6 / Double(max(keysTyped, 1))))
+    if diagnose {
+        print("mistakes not fixed, by why:")
+        for (key, reasons) in why.sorted(by: { $0.value.values.reduce(0, +) > $1.value.values.reduce(0, +) }) {
+            let n = reasons.values.reduce(0, +)
+            print(String(format: "  %@ (%d, %.1f%% of all mistakes)", key, n, 100 * Double(n) / Double(max(all[0], 1))))
+            for (reason, c) in reasons.sorted(by: { $0.value > $1.value }) {
+                print(String(format: "      %6d  %5.1f%%  %@", c, 100 * Double(c) / Double(max(all[0], 1)), reason))
+            }
+        }
+    }
     if args.contains("--verbose") {
         func top(_ t: [String: Int], _ n: Int) -> String { t.sorted { $0.value > $1.value }.prefix(n).map { "\($0.key) x\($0.value)" }.joined(separator: ", ") }
         print("  most often wrong:", top(wrongs, 40))
