@@ -62,6 +62,10 @@ func aligned(_ meant: [String], _ out: [String]) -> [String?] {
     return result
 }
 
+if args.last == "--real" || args.last == "--real-timed" {
+    FileHandle.standardError.write(Data("\(args.last!) needs a file\n".utf8))
+    exit(1)
+}
 let realTimed = args.firstIndex(of: "--real-timed")
 if let i = args.firstIndex(of: "--real") ?? realTimed, i + 1 < args.count {
     // Real typing: lines of "what was meant<TAB>what was typed", word for word, from real people. Each line is
@@ -73,8 +77,22 @@ if let i = args.firstIndex(of: "--real") ?? realTimed, i + 1 < args.count {
     // is worked out by `KeyRhythm` from the times alone, as the app does: against the median of the gaps so far,
     // which is all a live keyboard can know.
     let useTiming = realTimed != nil && !args.contains("--no-timing"), runningMedian = args.contains("--running-median")
-    let text = (try? String(contentsOfFile: args[i + 1], encoding: .utf8)) ?? ""
-    let limit = args.firstIndex(of: "--limit").flatMap { Int(args[$0 + 1]) } ?? .max
+    /// Stops the run: a scorecard from a file that could not be read would show no damage at all.
+    func fail(_ why: String) -> Never { FileHandle.standardError.write(Data((why + "\n").utf8)); exit(1) }
+    guard let text = try? String(contentsOfFile: args[i + 1], encoding: .utf8) else { fail("cannot read \(args[i + 1])") }
+    /// The number after an option, if it is there and within `range`.
+    func number(_ name: String, _ range: ClosedRange<Double>, default d: Double) -> Double {
+        guard let k = args.firstIndex(of: name) else { return d }
+        guard k + 1 < args.count, let v = Double(args[k + 1]), range.contains(v) else { fail("\(name) needs a number from \(range.lowerBound) to \(range.upperBound)") }
+        return v
+    }
+    let perThousand = number("--mistakes-per-1000", 0...1000, default: 20.2)
+    let besideMistake = number("--correct-words-beside-a-mistake", 0...100, default: 12.6) / 100
+    var limit = Int.max
+    if let k = args.firstIndex(of: "--limit") {
+        guard k + 1 < args.count, let n = Int(args[k + 1]), n > 0 else { fail("--limit needs a whole number above 0") }
+        limit = n
+    }
     let shared = try Engine(lexicon: engine.lexicon, dataDirectory: dataDir)
     /// What kind of mistake turned `a` (meant) into `b` (typed).
     func kind(_ a: String, _ b: String) -> String {
@@ -103,12 +121,18 @@ if let i = args.firstIndex(of: "--real") ?? realTimed, i + 1 < args.count {
     var byKind: [String: [Int]] = [:], byLength: [String: [Int]] = [:], byForm: [String: [Int]] = [:]
     var intact = 0, damaged = 0, added = 0, uneven = 0, lines = 0, perfect = 0, clean = 0, cleanKept = 0
     var wrongs: [String: Int] = [:], lefts: [String: Int] = [:], harms: [String: Int] = [:]
+    var unknownMeant = 0 // mistakes that are not words and whose intended word the dictionary does not hold either
+    // Correct words and the wrong changes made to them (damaged words, and words added or split), kept apart for
+    // sentences with a mistake [0] and without [1]: the two are damaged at different rates.
+    var correct = [0, 0], changed = [0, 0]
+    var splitMistakes = 0 // words added or split in a sentence with a mistake, beyond the mistakes already counted wrong
     func bucket(_ w: String) -> String { w.count <= 3 ? "1-3 letters" : w.count <= 5 ? "4-5 letters" : w.count <= 7 ? "6-7 letters" : "8+ letters" }
     func count(_ a: String, _ b: String, _ column: Int) {
         byKind[kind(a, b), default: [0, 0, 0]][column] += 1
         byLength[bucket(a), default: [0, 0, 0]][column] += 1
         byForm[engine.isKnown(b) ? "what was typed is a word" : "what was typed is not a word", default: [0, 0, 0]][column] += 1
     }
+    var severalLeft: [String] = []
     // --dump FILE writes one line per mistake and per damaged word (for looking at what is left; it holds
     // words from the dataset, so it stays out of the repository).
     var dump = ""
@@ -180,22 +204,44 @@ if let i = args.firstIndex(of: "--real") ?? realTimed, i + 1 < args.count {
             // Names and other words the engine capitalises are compared without case; apostrophes it adds count as right.
             if words[k] != typed[k] {
                 count(words[k], typed[k], 0)
+                if !engine.isKnown(typed[k]), !engine.isKnown(words[k]) { unknownMeant += 1 }
                 if out[k] == words[k] { count(words[k], typed[k], 1) } else {
                     right = false
                     if out[k] != typed[k] {
                         count(words[k], typed[k], 2)
                         wrongs["\(typed[k])->\(out[k] ?? "(gone)") (\(words[k]))", default: 0] += 1
-                    } else { lefts["\(typed[k]) (\(words[k]))", default: 0] += 1 }
+                    } else {
+                        lefts["\(typed[k]) (\(words[k]))", default: 0] += 1
+                        if kind(words[k], typed[k]) == "several slips", !engine.isKnown(typed[k]) { severalLeft.append("\(typed[k]) (\(words[k]))") }
+                    }
                 }
-            } else if out[k] == words[k] { intact += 1 } else {
+            } else if out[k] == words[k] {
+                intact += 1
+                correct[hadSlip ? 0 : 1] += 1
+            } else {
                 damaged += 1
+                correct[hadSlip ? 0 : 1] += 1
+                changed[hadSlip ? 0 : 1] += 1
                 right = false
                 harms["\(words[k])->\(out[k] ?? "(gone)")", default: 0] += 1
             }
         }
+        // A word added or split is one wrong change. In a sentence with a mistake it belongs to the mistake
+        // ("thankyou" made two words). Lining the words up has usually counted it already, as a mistake that came
+        // out wrong or a correct word changed; only what is left over is added here.
+        if produced.count > words.count {
+            // (Only a piece of the word that was split: an unrelated change elsewhere in the line is its own.)
+            let counted = words.indices.filter { k in
+                guard let piece = out[k], piece != words[k], piece != typed[k] else { return false }
+                return typed[k].hasPrefix(piece) || typed[k].hasSuffix(piece)
+            }.count
+            let extra = max(0, produced.count - words.count - counted)
+            if hadSlip { splitMistakes += extra } else { changed[1] += extra }
+        }
         if hadSlip { if right { perfect += 1 } } else if right { cleanKept += 1 }
     }
     let seconds = Date().timeIntervalSince(started)
+    if lines + clean == 0 { fail("no usable lines in \(args[i + 1]) (meant<TAB>typed, the same number of words on both sides)") }
     if let dumpPath { try? dump.write(toFile: dumpPath, atomically: true, encoding: .utf8) }
     func show(_ title: String, _ table: [String: [Int]]) {
         print(title)
@@ -216,11 +262,32 @@ if let i = args.firstIndex(of: "--real") ?? realTimed, i + 1 < args.count {
     print(String(format: "  sentences with a mistake: %d, came out right: %.1f%%; sentences typed without one: %d, left as typed: %.2f%% (capitals not compared)",
                  lines, 100 * Double(perfect) / Double(max(lines, 1)), clean, 100 * Double(cleanKept) / Double(max(clean, 1))))
     print(String(format: "  sentences whose word count changed (lined up before scoring): %d, words added or split: %d;  %.1f µs per key", uneven, added, seconds * 1e6 / Double(max(keysTyped, 1))))
+    // The release scorecard (docs/BENCHMARKS.md). The benchmark file holds as many sentences with a mistake as
+    // without. People leave about 20 mistakes in every 1,000 words, and about an eighth of their correct words sit
+    // in a sentence that has one, so the rates are weighed back to that. A word added or split counts as a wrong change.
+    let non = byForm["what was typed is not a word"] ?? [0, 0, 0], real = byForm["what was typed is a word"] ?? [0, 0, 0]
+    func pct(_ a: Int, _ b: Int) -> Double { 100 * Double(a) / Double(max(b, 1)) }
+    let wrongRate = Double(all[2] + splitMistakes) / Double(max(all[0], 1)), damageRate = Double(damaged) / Double(max(intact + damaged, 1))
+    let changeRate = besideMistake * Double(changed[0]) / Double(max(correct[0], 1)) + (1 - besideMistake) * Double(changed[1]) / Double(max(correct[1], 1))
+    print("scorecard (target in brackets):")
+    print(String(format: "  mistakes that are not words, fixed:   %5.1f%%  [90%%]   (for %.1f%% of them the word meant is not in the dictionary)",
+                 pct(non[1], non[0]), pct(unknownMeant, non[0])))
+    print(String(format: "  mistakes that are real words, fixed:  %5.1f%%  [50%%]   (%.0f%% of all mistakes)", pct(real[1], real[0]), pct(real[0], all[0])))
+    // Without both kinds of sentence (a run cut short with --limit) most of the weight would rest on nothing.
+    if correct[0] == 0 || correct[1] == 0 || all[0] == 0 {
+        print("  wrong changes per 1,000 words typed:    n/a   [1.0 or fewer]   (needs sentences with a mistake and without)")
+    } else {
+        print(String(format: "  wrong changes per 1,000 words typed:  %5.2f   [1.0 or fewer]   (%.2f to mistakes, %.2f to correct words)",
+                     wrongRate * perThousand + changeRate * (1000 - perThousand), wrongRate * perThousand, changeRate * (1000 - perThousand)))
+    }
+    print(String(format: "  correct words damaged:                %5.3f%% [0.14%% or less]   (as the benchmark file mixes them)", 100 * damageRate))
+    print(String(format: "  engine time per key:                  %5.1f µs", seconds * 1e6 / Double(max(keysTyped, 1))))
     if args.contains("--verbose") {
         func top(_ t: [String: Int], _ n: Int) -> String { t.sorted { $0.value > $1.value }.prefix(n).map { "\($0.key) x\($0.value)" }.joined(separator: ", ") }
         print("  most often wrong:", top(wrongs, 40))
         print("  most often left:", top(lefts, 60))
         print("  most often damaged:", top(harms, 40))
+        print("  several slips left (\(severalLeft.count)):", severalLeft.prefix(220).joined(separator: ", "))
     }
     exit(0)
 }
