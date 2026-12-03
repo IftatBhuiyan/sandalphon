@@ -77,14 +77,11 @@ public final class TypingSession {
     private var lastCorrection: (original: String, replacement: String, delimiter: String, shortcut: Bool)?
     /// Everything typed since the last whitespace, punctuation included, for matching shortcut keys.
     private var rawToken = ""
-    /// A word typed here that the user has started deleting, kept until the word that replaces it is finished:
-    /// if they turn "improt" into "import" by hand, that pair is learned. Dropped at the next whitespace or
-    /// punctuation, and whenever the caret or focus moves.
-    private var reworked: String?
-    /// Set when a Backspace asked for the field to be read again: the one reset that follows (and the re-read
-    /// after it) are that Backspace's own doing, not the caret going somewhere else, so the word being repaired
-    /// is kept. Any further reset before the re-read is a real move.
-    private var backspaceResync = false
+    /// A finished word typed here that the user has gone back into with Backspace, and the word typed here just
+    /// before it (or the start of a sentence). If they turn "kalendr" into "calendar" and finish it, that repair
+    /// is learned. Dropped at the next whitespace or punctuation, on deleting past the word's start, and whenever
+    /// the caret or focus moves.
+    private var reworked: (typed: String, prev: String)?
     /// The word that was finished by a semicolon, while the next word is being typed right after it.
     private var semicolonStem: String?
     private var semicolonTail = ""
@@ -127,8 +124,10 @@ public final class TypingSession {
         var text: String
         let typed: String
         let left: [String]
-        /// Whether it was the first word in the field, for when it is opened again.
+        /// Whether it was the first word in the field, and what stood before it in its token as typed (a quote,
+        /// say; nil if that is not known), for when it is opened again.
         let fieldStart: Bool
+        let lead: String?
         var looks = 0
     }
     private var doc = ""
@@ -168,8 +167,7 @@ public final class TypingSession {
 
     /// Caret moved, focus changed, or a shortcut ran: forget everything.
     public func reset() {
-        // The caret went elsewhere: whatever was being repaired is behind us.
-        if backspaceResync { backspaceResync = false } else { reworked = nil }
+        reworked = nil
         word = ""
         extraSpaceDropped = false
         context = []
@@ -195,11 +193,7 @@ public final class TypingSession {
     /// Re-establishes state from the text before the caret, or (nil) from nothing at all,
     /// in which case the session stays hands-off until the next whitespace.
     public func seed(textBeforeCaret: String?) {
-        // A re-read is not a move: anything that moved the caret has already reset the session.
-        let repairing = reworked
         reset()
-        reworked = repairing
-        backspaceResync = false
         needsSeed = false
         guard let text = textBeforeCaret else {
             dirty = true
@@ -242,7 +236,6 @@ public final class TypingSession {
 
     /// A letter or in-word apostrophe (`.word`), or any other non-delimiter character (`.other`).
     public func character(_ ch: Character) {
-        backspaceResync = false
         lastCorrection = nil
         extraSpaceDropped = false
         if !rawTokenBroken, rawToken.count < 64 { rawToken.append(ch) }
@@ -259,6 +252,7 @@ public final class TypingSession {
             }
             if !dirty { word.append(ch) } else if context == [Lexicon.startToken] { context = [] }
         } else {
+            reworked = nil   // "(calendar" is something new, not a repair
             semicolonStem = nil
             semicolonTail = ""
             if context == [Lexicon.startToken], !(word.isEmpty && !dirty && TypingSession.openers.contains(ch)) { context = [] }
@@ -275,7 +269,6 @@ public final class TypingSession {
 
     /// Space, newline or closing punctuation. A non-nil result must be applied instead of the key itself.
     public func delimiter(_ ch: Character) -> Edit? {
-        backspaceResync = false
         // A repair ends here, whether or not a word was finished to complete it.
         let repairing = reworked
         reworked = nil
@@ -297,6 +290,7 @@ public final class TypingSession {
         let isSpace = ch == " " || ch == "\t"
         doubleSpaceCandidate = nil
         if let e = expandShortcut(before: ch) { return e }
+        let lead = rawTokenBroken || !rawToken.hasSuffix(word) ? nil : String(rawToken.dropLast(word.count))
         if ch.isWhitespace {
             rawToken = ""
             rawTokenBroken = false
@@ -353,7 +347,9 @@ public final class TypingSession {
                 // Before a semicolon, a stem that only exists with an apostrophe ("couldn", "didn") is left alone:
                 // the semicolon may be a slip for the apostrophe, settled when the next word is finished.
                 let awaitsApostrophe = ch == ";" && engine.startsContraction(word) && !engine.isKnown(normalize(word))
-                if !awaitsApostrophe, let fix = analysed ? pendingFix : engine.autocorrection(for: word, context: context) { final = fix }
+                // On Return, which may send the text, a fix the user taught it could not be undone: leave those out.
+                if !awaitsApostrophe, let fix = analysed && !ch.isNewline ? pendingFix
+                    : engine.autocorrection(for: word, context: context, ownFixes: !ch.isNewline) { final = fix }
                 // Capital at the start of a sentence.
                 if capitalizeSentences, context == [Lexicon.startToken], !(atFieldStart && !capitalizeFieldStart),
                    let first = final.first, first.isLowercase, final.dropFirst().allSatisfy({ !$0.isUppercase }) {
@@ -392,14 +388,13 @@ public final class TypingSession {
                 doc += final
             }
             if !replacedPrevious, let start = wordStart, !final.contains(" "), start + final.count == doc.count {
-                spans.append(Span(start: start, text: final, typed: word, left: left, fieldStart: atFieldStart))
+                spans.append(Span(start: start, text: final, typed: word, left: left, fieldStart: atFieldStart, lead: lead))
                 retroDue = true
             }
             if replacedPrevious, !context.isEmpty { context.removeLast() }
             // The user's own repair of a word they had typed: learn it, unless we made the change ourselves.
-            if let before = repairing, learningEnabled, final.lowercased() == word.lowercased(), !replacedPrevious,
-               let prev = context.last {
-                engine.learnOwnFix(typed: before, word: word, after: prev)
+            if let r = repairing, learningEnabled, final.lowercased() == word.lowercased(), !replacedPrevious {
+                engine.learnOwnFix(typed: r.typed, word: word, after: r.prev)
             }
             commit(final)
             committed = final
@@ -457,7 +452,6 @@ public final class TypingSession {
     /// A shortcut key just finished: replace it with its text, then deliver the key that ended it.
     private func expandShortcut(before ch: Character) -> Edit? {
         guard !shortcuts.isEmpty, !rawToken.isEmpty, var text = shortcuts[rawToken] else { return nil }
-        reworked = nil
         if !multiline {
             // Every kind of line break, so nothing in a shortcut can submit a one-line field.
             text = String(text.map { $0.isNewline ? " " : $0 })
@@ -552,10 +546,8 @@ public final class TypingSession {
         }
         lastCorrection = nil
         if !rawToken.isEmpty { rawToken.removeLast() }
+        if word.isEmpty { reworked = nil }   // deleting past the start of the word: not a repair of it
         if !word.isEmpty {
-            // Going back into a word that was typed to its end: what stood there may be about to be repaired.
-            // (Only a word typed here: one that was already in the field is not this person's slip.)
-            if reworked == nil, !dirty, wordStart != nil, word.count >= 3 { reworked = word }
             word.removeLast()
             docRemove(1)
             refresh()
@@ -568,12 +560,20 @@ public final class TypingSession {
             wordStart = last.start
             atFieldStart = last.fieldStart
             // What now stands before the caret, as typed, for matching shortcut keys.
-            let token = doc.suffix(from: doc.lastIndex(where: { $0.isWhitespace }).map { doc.index(after: $0) } ?? doc.startIndex)
-            rawToken = token.count <= 64 ? String(token) : ""
-            rawTokenBroken = token.count > 64
+            rawToken = last.lead.map { $0 + last.text } ?? ""
+            rawTokenBroken = last.lead == nil
             if context.last == normalize(last.text) { context.removeLast() }
-            if learningEnabled { engine.unlearn(word: last.text, context: context) } // it was not what they meant
-            if reworked == nil, last.text.count >= 3 { reworked = last.text }
+            // It was not what they meant: take back the use, as it was counted.
+            if learningEnabled { engine.unlearn(word: last.text, context: last.left) }
+            // A repair of it is learned only after a word typed here just before it, or at a sentence start:
+            // nothing that was already in the field is kept.
+            if last.left.last == Lexicon.startToken {
+                reworked = (last.text, Lexicon.startToken)
+            } else if let before = spans.last, before.start + before.text.count + 1 == last.start,
+                      doc.dropFirst(before.start + before.text.count).first == " ",
+                      normalize(before.text) == last.left.last {
+                reworked = (last.text, normalize(before.text))
+            }
             retroPending = nil
             retroConfirmed = false
             refresh()
@@ -582,7 +582,6 @@ public final class TypingSession {
             suggestions = []
             clearRun()
             needsSeed = true
-            backspaceResync = true
         }
         return nil
     }
@@ -804,6 +803,10 @@ public final class TypingSession {
         // Keep the look-back bookkeeping in step: the word there is now the original, as typed.
         if let i = spans.firstIndex(where: { $0.start == start }) {
             let old = spans[i].text
+            // What stands there now is what was typed: count that, where the replacement was counted.
+            if learningEnabled, !entry.original.contains(" ") {
+                engine.relearn(from: old, to: entry.original, context: spans[i].left)
+            }
             spans[i].text = entry.original
             spans[i].looks = 9
             let after = spans.count - 1 - i

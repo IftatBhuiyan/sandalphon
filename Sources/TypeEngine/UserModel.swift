@@ -22,7 +22,7 @@ public final class UserModel: Codable {
 
     /// Corrections the user made by hand: a mistyped word -> the word before it and what they changed it to
     /// ("the calendar") -> how many times. Once the same change has been made twice after the same word,
-    /// Sandalphon makes it for them there. (The "" entry counts repairs too few to keep, see `persisted`.)
+    /// Sandalphon makes it for them there.
     public var fixes: [String: [String: Int]] = [:]
 
     enum CodingKeys: String, CodingKey { case words, bigrams, trigrams, keep, casing, total, fixes }
@@ -49,19 +49,21 @@ public final class UserModel: Codable {
     }
 
     /// What the user has changed `typed` to at least twice after `prev`, and far more often than to anything
-    /// else anywhere.
+    /// else after `prev`.
     func personalFix(_ typed: String, after prev: String) -> String? {
         let lead = prev + " "
-        guard let options = fixes[typed],
-              let best = options.filter({ $0.key.hasPrefix(lead) }).max(by: { $0.value < $1.value }),
-              best.value >= 2 else { return nil }
-        let others = options.values.reduce(0, +) - best.value
-        return best.value >= 2 * max(others, 1) || others == 0 ? String(best.key.dropFirst(lead.count)) : nil
+        guard let here = fixes[typed]?.filter({ $0.key.hasPrefix(lead) }),
+              let best = here.max(by: { $0.value < $1.value }), best.value >= 2 else { return nil }
+        let others = here.values.reduce(0, +) - best.value
+        return best.value >= 2 * others ? String(best.key.dropFirst(lead.count)) : nil
     }
 
-    /// The user undid a fix of `typed`: stop making it.
-    func forgetFix(_ typed: String) {
-        if fixes.removeValue(forKey: typed) != nil { dirty = true }
+    /// The user undid a fix of `typed`: stop making it. Returns whether one had been learned.
+    @discardableResult
+    func forgetFix(_ typed: String) -> Bool {
+        guard let options = fixes.removeValue(forKey: typed) else { return false }
+        dirty = true
+        return options.values.contains { $0 >= 2 }
     }
 
     public static func load(from url: URL) -> UserModel {
@@ -100,18 +102,16 @@ public final class UserModel: Codable {
                 return kept.isEmpty ? nil : kept
             }
         }
-        copy.bigrams = repeated(bigrams)
-        copy.trigrams = repeated(trigrams)
-        copy.keep = keep
-        // Repairs made once are not saved as words, but how many there were is, so that a typo repaired in
-        // several different ways is not later taken to have one clear answer.
-        copy.fixes = fixes.compactMapValues { options in
-            var kept = options.filter { $0.value > 1 && !$0.key.isEmpty }
-            guard !kept.isEmpty else { return nil }
-            let others = options.filter { $0.value <= 1 || $0.key.isEmpty }.values.reduce(0, +)
-            if others > 0 { kept[""] = others }
-            return kept
+        // A phrase only if each of its words is kept too: a word that was only in the field already (never typed
+        // here more than once) must not reach the disk as the word before something else.
+        func ownWords(_ key: String) -> Bool {
+            key.split(separator: " ").allSatisfy { $0 == Lexicon.startToken || copy.words[String($0)] != nil }
         }
+        copy.bigrams = repeated(bigrams).filter { ownWords($0.key) }
+        copy.trigrams = repeated(trigrams).filter { ownWords($0.key) }
+        copy.keep = keep
+        // A repair is saved once made twice (and its word before is a dictionary word typed here, see Engine).
+        copy.fixes = repeated(fixes)
         copy.casing = casing.filter { copy.words[$0.key] != nil }
         copy.total = copy.words.values.reduce(0, +)
         return copy

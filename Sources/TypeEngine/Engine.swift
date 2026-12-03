@@ -329,7 +329,7 @@ public final class Engine {
     /// Decides whether `typed` should be replaced outright. `cands` receives the ranked corrections if they
     /// were computed along the way, so callers do not search twice.
     private func decide(typed: String, lower: String, t: [UInt8], pattern: CasePattern, ctx: Ctx,
-                        cands: inout [Candidate]?) -> String? {
+                        cands: inout [Candidate]?, ownFixes: Bool = true) -> String? {
         if pattern == .mixed || pattern == .upper { return nil }
         if user.keep.contains(lower) { return nil }
         if let fixed = overrides[lower] {
@@ -361,9 +361,11 @@ public final class Engine {
         // A capitalised unknown word in the middle of a sentence is almost always a name.
         if pattern == .capitalized, let prev = ctx.prev, prev != Lexicon.startToken { return nil }
         // A change this person has made by hand at least twice ("improt" -> "import") is made for them, written
-        // the way that word is written ("mnodya" -> "Monday"). Only after the word it was made after, and never
-        // to a word typed with a capital: "rsync" repaired to "sync" in one place is still rsync in another.
-        if pattern == .lower, let prev = ctx.prev, let own = user.personalFix(lower, after: prev),
+        // the way that word is written ("mnodya" -> "Monday"). Only after the word it was made after, never to a
+        // word typed with a capital, and only while they have not left the word standing as their own: "rsync"
+        // repaired to "sync" in one place is still rsync in another.
+        if ownFixes, pattern == .lower, user.count(lower) == 0, let prev = ctx.prev,
+           let own = user.personalFix(lower, after: prev),
            !Engine.neverSubstitute.contains(own) {
             let shown = lexicon.index[own].map { lexicon.displayForm($0) } ?? own
             return differing(pattern.apply(to: shown), from: typed)
@@ -412,12 +414,14 @@ public final class Engine {
     }
 
     /// What the typed word should be silently replaced with when the user moves on, or nil to leave it alone.
-    public func autocorrection(for typed: String, context: [String]) -> String? {
+    /// `ownFixes` false leaves out the user's own repairs (when the change could not be undone).
+    public func autocorrection(for typed: String, context: [String], ownFixes: Bool = true) -> String? {
         guard typed.count >= 1, typed.count <= 24 else { return nil }
         let lower = normalize(typed)
         guard let t = encode(lower) else { return nil }
         var cands: [Candidate]?
-        return decide(typed: typed, lower: lower, t: t, pattern: CasePattern(typed), ctx: makeContext(context), cands: &cands)
+        return decide(typed: typed, lower: lower, t: t, pattern: CasePattern(typed), ctx: makeContext(context),
+                      cands: &cands, ownFixes: ownFixes)
     }
 
     static let titles: Set<String> = ["mr", "mrs", "ms", "dr", "miss", "professor", "prof", "sir", "captain", "judge"]
@@ -837,10 +841,12 @@ public final class Engine {
     }
 
     /// The user went back and changed `typed` to `word` themselves, after the word `prev`. Remembered when it looks
-    /// like the repair of a slip: `typed` is not a word, `word` is one, and the two are close.
+    /// like the repair of a slip: `typed` is not a word, `word` is one, and the two are close. `prev` must be a
+    /// dictionary word (or the start of a sentence), so no name or other rare word is kept for it.
     public func learnOwnFix(typed: String, word: String, after prev: String) {
         let a = normalize(typed), b = normalize(word)
-        guard a != b, a.count >= 3, b.count >= 2, a.count <= 24, b.count <= 24, !isKnown(a), isKnown(b),
+        guard a != b, prev == Lexicon.startToken || lexicon.contains(prev),
+              a.count >= 3, b.count >= 2, a.count <= 24, b.count <= 24, !isKnown(a), isKnown(b),
               !user.keep.contains(a), let ta = encode(a), let tb = encode(b),
               abs(ta.count - tb.count) <= 2, Engine.distance(ta, tb) <= 2 else { return }
         // A word stopped partway and carried on ("impr", Backspace, "import") was never a finished mistake.
@@ -848,9 +854,11 @@ public final class Engine {
         user.observeFix(typed: a, word: b, after: prev)
     }
 
-    /// The user undid a fix of `typed` that may have been one of their own repairs: stop making it.
+    /// The user undid a fix of `typed` that may have been one of their own repairs: stop making it, and if it was
+    /// one, leave the word as typed from now on.
     public func forgetOwnFix(_ typed: String) {
-        user.forgetFix(normalize(typed))
+        let lower = normalize(typed)
+        if user.forgetFix(lower) { user.markKept(lower) }
     }
 
     /// Plain Damerau-Levenshtein distance (each edit costs 1), capped use only: small inputs.

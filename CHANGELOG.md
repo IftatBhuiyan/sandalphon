@@ -7,8 +7,13 @@ All notable changes to Sandalphon are recorded here. The format follows
 ## [Unreleased]
 
 ### Added
-- It learns your own repairs: go back and fix the same mistyped word by hand twice after the same word, and from
-  then on Sandalphon fixes it for you there. Undoing one such fix stops it for good.
+- It learns your own repairs: finish a word, go back into it with Delete and retype it, the same way after the
+  same dictionary word twice, and from then on Sandalphon fixes it for you there (not on Return, and not once
+  you leave the word as typed). Undoing one such fix stops it for good.
+
+### Fixed
+- A short phrase is saved only if each of its words is: a word that was only in the field already, never
+  typed, no longer reaches the learned-words file as the word before another.
 
 ### Changed
 - The Privacy page in Settings says exactly what the learned-words file holds (including undone corrections

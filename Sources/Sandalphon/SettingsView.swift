@@ -622,7 +622,7 @@ private struct PrivacyPane: View {
             Section("Your typing stays on this Mac") {
                 Label("Nothing you type is ever sent anywhere, and no record of your typing is kept. It only goes online to check for and download updates from GitHub; automatic checks can be switched off under General. There are no analytics, no usage counts and no crash reports.", systemImage: "lock")
                 Label("It never sees secure password fields: macOS blocks them for every app. A field that shows a password as you type is an ordinary text field, so switch Sandalphon off in apps where you type secrets in the open.", systemImage: "key")
-                Label("It keeps words and short phrases you use more than once, words whose correction you undid, repairs you have made by hand twice (with the word before them), and the names from your Mac account, so corrections fit how you write. Something typed only once is not saved, and the file is kept out of Time Machine.", systemImage: "brain")
+                Label("It keeps words and short phrases you use more than once, words whose correction you undid, repairs you have made by hand twice the same way (with the word you typed before them, only if it is a dictionary word), and the names from your Mac account, so corrections fit how you write. Something typed only once is not saved, and the file is kept out of Time Machine.", systemImage: "brain")
                 Label("Text shortcuts are kept in their own file, containing only what you entered in Settings › Shortcuts.", systemImage: "text.badge.plus")
             }
             Section("Text shortcuts") {
