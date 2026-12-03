@@ -907,6 +907,8 @@ public final class Engine {
         // meant is grammar, and the words around say too little about it.
         let a = normalize(typed), b = top.lowercased()
         if a.hasPrefix(b) || b.hasPrefix(a) { return nil }
+        // Nor for a name ("jim" is not "him", "brian" is not "brain"): the words around a name say little about it.
+        if let ai = lexicon.index[a], lexicon.autoCap.contains(ai) || lexicon.displayForm(ai) != a { return nil }
         // The same for two endings of one longer word ("assures", "assured"; "resend", "resent").
         if min(a.count, b.count) >= 6, a.commonPrefix(with: b).count >= min(a.count, b.count) - 2 { return nil }
         return sure >= Engine.lookBackRescue && user.count(a) == 0 ? top : nil
