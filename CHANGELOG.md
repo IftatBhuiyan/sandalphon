@@ -8,8 +8,9 @@ All notable changes to Sandalphon are recorded here. The format follows
 
 ### Added
 - The rhythm of typing is used as evidence. A pause in a word is where a missing letter most likely belongs, so
-  *shoked* typed with a pause before the *k* becomes *shocked* and not *showed*. On real typing with timing it
-  fixes 49.9% of mistakes instead of 49.1%, with fewer wrong changes and no more correct words changed. Only how
+  *counry* typed with a pause before the *r* becomes *country*. With the learned key costs the gain on real typing
+  is small: 51.7% of mistakes fixed instead of 51.5%, with slightly more wrong changes (0.59 per 1,000 words
+  instead of 0.54). Only how
   long each gap was against your usual one is looked at, in memory, and nothing about timing is saved.
   The numbers behind it come from the 136M Keystrokes dataset (Dhakal, Feit, Kristensson and Oulasvirta, CHI
   2018), used with the authors' permission.
@@ -22,6 +23,9 @@ All notable changes to Sandalphon are recorded here. The format follows
 - A word that was already in the field is no longer learned when all you typed after it was a space.
 
 ### Changed
+- What each typing slip costs is now learned from real typing (the 136M Keystrokes dataset, aggregate
+  statistics only, with the authors' permission) instead of set by hand. A left-out letter turns out to be far
+  more common than assumed.
 - The Privacy page in Settings says exactly what the learned-words file holds (including undone corrections
   and the names from your Mac account) and that updates are downloaded as well as checked.
 

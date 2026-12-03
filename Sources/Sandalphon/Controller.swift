@@ -510,8 +510,10 @@ final class Controller {
     /// and typed again in one burst, so the caret never visibly travels and nothing typed meanwhile can land
     /// in the wrong place. Otherwise the caret steps back with the arrow keys, makes the change and returns.
     private func inject(_ fix: TypingSession.RetroFix) {
+        // Only the letters that differ are typed again ("ger a" to "get a" is three keys back, three forward).
+        let delete = fix.deleteCount - fix.shared, insert = String(fix.insert.dropFirst(fix.shared))
         if fix.canRewriteTail {
-            inject(Edit(deleteCount: fix.back + fix.deleteCount, insert: fix.insert + fix.tail, repostKey: false), then: nil)
+            inject(Edit(deleteCount: fix.back + delete, insert: insert + fix.tail, repostKey: false), then: nil)
             return
         }
         func tap(_ key: Int, times: Int) {
@@ -525,7 +527,7 @@ final class Controller {
             }
         }
         tap(kVK_LeftArrow, times: fix.back)
-        inject(Edit(deleteCount: fix.deleteCount, insert: fix.insert, repostKey: false), then: nil)
+        inject(Edit(deleteCount: delete, insert: insert, repostKey: false), then: nil)
         tap(kVK_RightArrow, times: fix.back)
     }
 

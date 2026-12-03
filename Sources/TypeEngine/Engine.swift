@@ -52,7 +52,7 @@ private func env(_ name: String) -> Float? { ProcessInfo.processInfo.environment
 public final class Engine {
     public let lexicon: Lexicon
     public let user: UserModel
-    private let keyboard = KeyboardModel()
+    private let keyboard: KeyboardModel
 
     /// Write names, places and brands with their capitals ("london" -> "London").
     public var capitalizeNames = true
@@ -80,6 +80,12 @@ public final class Engine {
     var severalSlipsPerLetter: Float = 0.2
     /// Four to seven letters with two slips at once ("wokrrd"), under the same stricter conditions.
     var midSlips: Float = env("SANDALPHON_MID_SLIPS") ?? 1.2
+    var acceptModel: AcceptModel?
+    var lookBackModel: AcceptModel?
+    static var lookBackRescue: Float = ProcessInfo.processInfo.environment["SANDALPHON_LB_RESCUE"].flatMap(Float.init) ?? 0.95
+    static var lookBackVeto: Float = ProcessInfo.processInfo.environment["SANDALPHON_LB_VETO"].flatMap(Float.init) ?? 0
+    static var acceptRescue: Float = ProcessInfo.processInfo.environment["SANDALPHON_RESCUE"].flatMap(Float.init) ?? 0.95
+    static var acceptVeto: Float = ProcessInfo.processInfo.environment["SANDALPHON_VETO"].flatMap(Float.init) ?? 0.5
     var midSlipsFrom: Int = 5
     var midSlipsMargin: Float = 2
     var midSlipsCommon: Float = -12
@@ -130,6 +136,10 @@ public final class Engine {
     public init(lexicon: Lexicon, dataDirectory: URL, user: UserModel = UserModel()) throws {
         self.lexicon = lexicon
         self.user = user
+        keyboard = KeyboardModel(dataDirectory: dataDirectory)
+        // With the learned costs a left-out letter is cheap enough that a short name is often one slip from a
+        // common word ("jon", "john"); a slightly lower limit keeps those as typed. Tuned with the costs.
+        if keyboard.learned, env("SANDALPHON_AUTOCOST") == nil { autoCostShort = 0.9 }
         // The hand-written list is read last so that it wins over the imported one.
         for name in ["misspellings_wikipedia.txt", "misspellings.txt"] {
             guard let text = try? String(contentsOf: dataDirectory.appendingPathComponent(name), encoding: .utf8) else { continue }
@@ -143,6 +153,10 @@ public final class Engine {
                 let parts = line.split(separator: "|")
                 if parts.count == 2 { phrases[String(parts[0])] = String(parts[1]) }
             }
+        }
+        if ProcessInfo.processInfo.environment["SANDALPHON_NO_ACCEPT"] == nil {
+            acceptModel = AcceptModel(url: dataDirectory.appendingPathComponent("decision.txt"))
+            lookBackModel = AcceptModel(url: dataDirectory.appendingPathComponent("lookback.txt"))
         }
         if let v = ProcessInfo.processInfo.environment["SANDALPHON_ALPHA"].flatMap(Float.init) { alpha = v }
         if let v = ProcessInfo.processInfo.environment["SANDALPHON_GAMMA"].flatMap(Float.init) { gamma = v }
@@ -261,22 +275,22 @@ public final class Engine {
         rows.initialize(repeating: 0)
         defer { rows.deallocate() }
         let tChar = lex.tChar, tFirst = lex.tFirst, tNext = lex.tNext, tWord = lex.tWord
-        let transposition = KeyboardModel.transposition
+        let transposition = keyboard.transposition, firstLetter = keyboard.firstLetterMultiplier
         let extra = keyboard.extraCosts(t, early: early)
         for j in 1...n { rows[j] = rows[j - 1] + extra[j - 1] }
         var out: [Match] = []
-        let sub = keyboard.sub
+        let sub = keyboard.sub, omitTable = keyboard.omitTable
 
         func visit(_ node: Int32, _ d: Int, _ parent: UInt8, _ parentMin: Float) {
             let c = tChar[Int(node)]
             let cur = d * width, prev = (d - 1) * width
-            let omit = keyboard.omit(c, parent: parent, pos: d - 1)
+            let omit = omitTable[(d == 1 ? KeyboardModel.omitFirst : c == parent ? KeyboardModel.omitDouble : KeyboardModel.omitOther) + Int(c)]
             rows[cur] = rows[prev] + omit
             var minV = rows[cur]
             for j in 1...n {
                 let tc = t[j - 1]
                 var s = sub[Int(c) * alphabetSize + Int(tc)]
-                if d == 1 && j == 1 { s *= KeyboardModel.firstLetterMultiplier }
+                if d == 1 && j == 1 { s *= firstLetter }
                 var v = rows[prev + j - 1] + s
                 let del = rows[prev + j] + omit
                 if del < v { v = del }
@@ -290,8 +304,13 @@ public final class Engine {
                 if v < minV { minV = v }
             }
             // A transposition can reach back to the row above, so that row must be hopeless too.
-            if minV > maxCost && parentMin + transposition > maxCost { return }
-            let total = rows[cur + n]
+            var total = rows[cur + n]
+            if !prefixMode && d >= 2 {
+                // Everything typed, and only the word's last letter left out.
+                let short = rows[prev + n] + omitTable[KeyboardModel.omitLast + Int(c)]
+                if short < total { total = short }
+            }
+            if minV > maxCost && parentMin + transposition > maxCost && total > maxCost { return }
             if total <= maxCost {
                 if prefixMode {
                     if d >= n - 1 { out.append(Match(node: node, word: -1, cost: total)) }
@@ -335,7 +354,8 @@ public final class Engine {
         }
         if gaps.count == n { pauses[n] = 0 }
         guard any else { return }
-        let sub = keyboard.sub, transposition = KeyboardModel.transposition
+        let sub = keyboard.sub, omitTable = keyboard.omitTable
+        let transposition = keyboard.transposition, firstLetter = keyboard.firstLetterMultiplier
         for k in matches.indices {
             let w = lexicon.bytes[Int(matches[k].word)], m = w.count
             guard m > n, (m + 1) * width <= scratch.count else { continue }
@@ -345,7 +365,7 @@ public final class Engine {
             for d in 1...m {
                 let c = w[d - 1], parent: UInt8 = d >= 2 ? w[d - 2] : 255
                 let cur = d * width, prev = cur - width
-                let omit = keyboard.omit(c, parent: parent, pos: d - 1)
+                let omit = omitTable[(d == 1 ? KeyboardModel.omitFirst : c == parent ? KeyboardModel.omitDouble : KeyboardModel.omitOther) + Int(c)]
                 // A missing apostrophe is a habit, not a slip of the fingers, and so is the ending of a
                 // contraction left off with it ("didn" for "didn't"): a pause says nothing about either.
                 let paused: Float = c == apostropheCode || parent == apostropheCode ? 0 : 1
@@ -353,7 +373,7 @@ public final class Engine {
                 for j in 1...n {
                     let tc = t[j - 1]
                     var s = sub[Int(c) * alphabetSize + Int(tc)]
-                    if d == 1 && j == 1 { s *= KeyboardModel.firstLetterMultiplier }
+                    if d == 1 && j == 1 { s *= firstLetter }
                     var v = scratch[prev + j - 1] + s
                     let del = scratch[prev + j] + omit - paused * pauses[j]
                     if del < v { v = del }
@@ -366,7 +386,12 @@ public final class Engine {
                     scratch[cur + j] = v
                 }
             }
-            let cost = scratch[m * width + n]
+            var cost = scratch[m * width + n]
+            // Everything typed, and only the word's last letter left out (as in `fuzzy`), where the gap before
+            // the key that ended the word is the pause that counts.
+            let c = w[m - 1], lastPaused: Float = c == apostropheCode || w[m - 2] == apostropheCode ? 0 : 1
+            let short = scratch[(m - 1) * width + n] + omitTable[KeyboardModel.omitLast + Int(c)] - lastPaused * pauses[n]
+            if short < cost { cost = short }
             if cost < matches[k].cost { matches[k] = Match(node: matches[k].node, word: matches[k].word, cost: cost) }
         }
     }
@@ -377,7 +402,7 @@ public final class Engine {
     func corrections(lower: String, t: [UInt8], ctx: Ctx, early: Bool = false, gaps: [Float]? = nil) -> [Candidate] {
         let n = t.count
         var out: [Candidate] = []
-        for m in fuzzy(t, maxCost: KeyboardModel.maxCost(length: n), prefixMode: false, early: early, gaps: gaps) {
+        for m in fuzzy(t, maxCost: keyboard.maxCost(length: n), prefixMode: false, early: early, gaps: gaps) {
             let w = lexicon.words[Int(m.word)]
             if w == lower { continue }
             let score = gamma * log(probability(w, m.word, ctx)) - alpha * m.cost
@@ -456,7 +481,22 @@ public final class Engine {
             return differing(pattern.apply(to: shown), from: typed)
         }
 
-        if let fix = judge(typed: typed, lower: lower, t: t, pattern: pattern, ctx: ctx, early: false, gaps: gaps, cands: &cands) { return fix }
+        let ruled = judge(typed: typed, lower: lower, t: t, pattern: pattern, ctx: ctx, early: false, gaps: gaps, cands: &cands)
+        // What was learned from real typing has a say next to the rules: a correction they hold back is made when
+        // it is nearly certain to be right, and one they would make is held back when it is more likely wrong.
+        if let model = acceptModel, t.count >= 2, let list = cands, let best = list.first, !Engine.neverSubstitute.contains(best.key) {
+            let sure = model.probability(evidence(typed: typed, lower: lower, t: t, ctx: ctx, list: list))
+            let top = differing(pattern.apply(to: best.display), from: typed)
+            if let fix = ruled {
+                if fix == top, sure < Engine.acceptVeto { return nil }
+            } else if sure >= Engine.acceptRescue, user.count(lower) == 0, // not a word they have left standing
+                      user.fixes[lower] == nil, // nor one they repair by hand: their own repairs decide that
+                      !(t.count >= 4 && t[0] != t[1] && (2..<t.count).allSatisfy({ t[$0] == t[$0 - 2] })), // "uhuh"
+                      !lower.hasPrefix(best.key) { // nor a word with an ending of its own ("oughta", "mikey"): the rules judge those
+                return top
+            }
+        }
+        if let fix = ruled { return fix }
         // A letter typed too early ("ihim", "ethe") is a second reading, tried only when the ordinary one finds
         // nothing to fix: it may add a correction, never change one ("ucut" stays "uncut").
         guard t.count <= KeyboardModel.earlyMax, keyboard.typedEarly(t) else { return nil }
@@ -473,6 +513,9 @@ public final class Engine {
         let list = corrections(lower: lower, t: t, ctx: ctx, early: early, gaps: gaps)
         cands = list
         guard let best = list.first, !Engine.neverSubstitute.contains(best.key) else { return nil }
+        // Two letters taking turns ("uhuh", "ahaha") are meant. (The learned cost of a stray first key is low enough
+        // to read "uhuh" as "huh".)
+        if t.count >= 4, t[0] != t[1], (2..<t.count).allSatisfy({ t[$0] == t[$0 - 2] }) { return nil }
         // Changing a word outright takes more certainty than suggesting: about one real slip for ordinary
         // words, and only a trivial slip if the replacement is itself an uncommon word. This is what keeps
         // names and jargon ("priya") from being turned into the nearest dictionary word ("pray").
@@ -480,7 +523,7 @@ public final class Engine {
         // A long word typed fast can hold two or three slips at once ("unibveraiyt"). That much damage is
         // accepted only when no other word comes close, and when the letters as typed could not be a word
         // at all: a rare but real word ("abiogenesis") is made of ordinary letter runs, a slip is not.
-        // (The search itself stops at `KeyboardModel.maxCost`; looking further cost a quarter more time per
+        // (The search itself stops at `keyboard.maxCost(length:)`; looking further cost a quarter more time per
         // word for no measurable gain.)
         var limit = t.count >= 8 && severalSlips > 0
             ? max(usual, severalSlips + severalSlipsPerLetter * Float(t.count - 8)) : usual
@@ -706,6 +749,62 @@ public final class Engine {
         return Analysis(suggestions: out, autocorrection: auto)
     }
 
+    /// Every correction the search finds for `word`, best first, for diagnostics: is the right word found at all,
+    /// and where does it rank.
+    public func ranked(_ word: String, context: [String]) -> [(key: String, score: Float, cost: Float)] {
+        let lower = normalize(word)
+        guard let t = encode(lower) else { return [] }
+        return corrections(lower: lower, t: t, ctx: makeContext(context)).map { ($0.key, $0.score, $0.cost) }
+    }
+
+    /// The names of the numbers `evidence` returns, in order.
+    public static let evidenceNames = ["cost", "lead", "costGap", "common", "length", "lengthChange", "oddTriples", "swap",
+                                       "capital", "sentenceStart", "fit", "rivals", "twoWords", "firstLetter", "costShare",
+                                       "pairSeen", "typedFit"]
+
+    /// What is known about the best correction of a word that is not a word, as numbers: the evidence a decision
+    /// to change it can be learned from. Nil when the word is known or nothing is found.
+    public func evidence(typed: String, context: [String]) -> (best: String, numbers: [Float])? {
+        let lower = normalize(typed)
+        guard let t = encode(lower), t.count >= 2, t.count <= 24, lexicon.index[lower] == nil else { return nil }
+        let ctx = makeContext(context)
+        let list = corrections(lower: lower, t: t, ctx: ctx)
+        guard let best = list.first else { return nil }
+        return (best.key, evidence(typed: typed, lower: lower, t: t, ctx: ctx, list: list))
+    }
+
+    /// The model's probability that the best correction of `typed` is right, for diagnostics.
+    public func acceptProbability(typed: String, context: [String]) -> Float? {
+        guard let model = acceptModel, let e = evidence(typed: typed, context: context) else { return nil }
+        return model.probability(e.numbers)
+    }
+
+    private func evidence(typed: String, lower: String, t: [UInt8], ctx: Ctx, list: [Candidate]) -> [Float] {
+        let best = list[0]
+        let bi = lexicon.index[best.key]
+        let second = list.count > 1 ? list[1] : nil
+        let pair: Float = { if let b = ctx.b, let i = bi, lexicon.conv2[Lexicon.key(b, i)] != nil { return 1 }; return 0 }()
+        return [
+            best.cost,
+            second.map { min(best.score - $0.score, 10) } ?? 10,
+            second.map { min($0.cost - best.cost, 3) } ?? 3,
+            bi.map { lexicon.logP[Int($0)] } ?? -20,
+            Float(t.count),
+            Float(best.key.utf8.count - t.count),
+            Float(min(lexicon.oddTrigrams(t), 3)),
+            isSwap(best.key, lower) ? 1 : 0,
+            CasePattern(typed) == .capitalized ? 1 : 0,
+            ctx.prev == Lexicon.startToken || ctx.prev == nil ? 1 : 0,
+            log(max(probability(best.key, bi, ctx), 1e-12)),
+            Float(min(list.filter { $0.cost <= best.cost + 0.3 }.count, 5)),
+            best.key.contains(" ") ? 1 : 0,
+            best.key.utf8.first == lower.utf8.first ? 1 : 0,
+            best.cost / keyboard.maxCost(length: t.count),
+            pair,
+            log(max(probability(lower, nil, ctx), 1e-12)),
+        ]
+    }
+
     /// Ranked corrections with scores, for diagnostics.
     public func explain(_ word: String, context: [String]) -> [String] {
         let lower = normalize(word)
@@ -888,6 +987,37 @@ public final class Engine {
     }
 
     public func reconsider(typed: String, current: String, left: [String], right: [String], rhythm: [Float]? = nil) -> String? {
+        var numbers: [Float]?, top: String?
+        let ruled = lookBack(typed: typed, current: current, left: left, right: right, rhythm: rhythm, numbers: &numbers, top: &top)
+        // What was learned from real typing has a say here too, for a real word left as typed ("form" for "from").
+        guard let model = lookBackModel, let numbers, let top else { return ruled }
+        let sure = model.probability(numbers)
+        if let fix = ruled { return fix.lowercased() == top.lowercased() && sure < Engine.lookBackVeto ? nil : fix }
+        // Not for a word and its own longer or shorter form ("reconfigure", "reconfigured"): which of those is
+        // meant is grammar, and the words around say too little about it.
+        let a = normalize(typed), b = top.lowercased()
+        if a.hasPrefix(b) || b.hasPrefix(a) { return nil }
+        // The same for two endings of one longer word ("assures", "assured"; "resend", "resent").
+        if min(a.count, b.count) >= 6, a.commonPrefix(with: b).count >= min(a.count, b.count) - 2 { return nil }
+        return sure >= Engine.lookBackRescue && user.count(a) == 0 ? top : nil
+    }
+
+    /// The names of the numbers `lookBackEvidence` returns, in order.
+    public static let lookBackNames = ["cost", "fitGain", "leftGain", "rightGain", "common", "typedCommon", "length", "swap",
+                                       "sameLength", "firstLetter", "leftPair", "rightPair", "typedLeftPair", "typedRightPair",
+                                       "lead", "twoAfter", "sentenceStart", "capital"]
+
+    /// For learning the look-back decision: the best other word for a real word left as typed, what is known
+    /// about it as numbers, and what the rules alone do.
+    public func lookBackEvidence(typed: String, left: [String], right: [String]) -> (best: String, numbers: [Float], ruled: String?)? {
+        var numbers: [Float]?, top: String?
+        let ruled = lookBack(typed: typed, current: typed, left: left, right: right, numbers: &numbers, top: &top)
+        guard let numbers, let top else { return nil }
+        return (top.lowercased(), numbers, ruled)
+    }
+
+    private func lookBack(typed: String, current: String, left: [String], right: [String], rhythm: [Float]? = nil,
+                          numbers: inout [Float]?, top: inout String?) -> String? {
         let lowerTyped = normalize(typed), lowerCurrent = normalize(current)
         guard let r1 = right.first, let r1i = lexicon.index[r1], typed.count >= 2, typed.count <= 24,
               let t = encode(lowerTyped), !user.keep.contains(lowerTyped), !user.keep.contains(lowerCurrent),
@@ -920,7 +1050,7 @@ public final class Engine {
         var costs: [Int32: Float] = [:]
         // A two-letter word that is a word ("ai", "ok") is only ever swapped for a very near one, as before the
         // search for two-letter slips was widened.
-        let reach: Float = t.count == 2 && typedKnown ? 0.6 : KeyboardModel.maxCost(length: t.count)
+        let reach: Float = t.count == 2 && typedKnown ? 0.6 : keyboard.maxCost(length: t.count)
         for m in fuzzy(t, maxCost: reach, prefixMode: false, gaps: rhythm, known: typedKnown && lowerCurrent == lowerTyped) {
             costs[m.word] = min(costs[m.word] ?? .infinity, m.cost)
         }
@@ -929,6 +1059,7 @@ public final class Engine {
         let currentScore = gamma * fit(lowerCurrent, currentIndex) - alpha * currentCost
 
         var best: (word: Int32, score: Float)?
+        var second: Float = -.infinity // the next best score, for how far ahead the best is
         // Once a word has been corrected, a second opinion may only pick a spelling about as close to what was
         // typed as the first one; a better-fitting but more distant word (their -> this) is a different word.
         let costCeiling: Float = lowerCurrent == lowerTyped ? .infinity : currentCost + 0.3
@@ -936,9 +1067,24 @@ public final class Engine {
             && !Engine.neverSubstitute.contains(lexicon.words[Int(ci)]) {
             // A different word needs evidence from both sides, not just a common neighbour.
             let score = gamma * fit(lexicon.words[Int(ci)], ci) - alpha * cost
-            if best == nil || score > best!.score { best = (ci, score) }
+            if best == nil || score > best!.score { second = best?.score ?? second; best = (ci, score) } else if score > second { second = score }
         }
         guard let best, lexicon.logP[Int(best.word)] > -16.5 else { return nil }
+        if typedKnown, lowerCurrent == lowerTyped, let ti = lexicon.index[lowerTyped] {
+            let bw = lexicon.words[Int(best.word)]
+            let leftGain = log(probability(bw, best.word, ctx)) - log(probability(lowerTyped, ti, ctx))
+            let fitGain = fit(bw, best.word) - fit(lowerTyped, ti)
+            func pair(_ a: Int32?, _ b: Int32?) -> Float { if let a, let b, lexicon.conv2[Lexicon.key(a, b)] != nil { return 1 }; return 0 }
+            numbers = [
+                costs[best.word] ?? 3, fitGain, leftGain, fitGain - leftGain,
+                lexicon.logP[Int(best.word)], lexicon.logP[Int(ti)], Float(t.count),
+                isSwap(bw, lowerTyped) ? 1 : 0, bw.utf8.count == t.count ? 1 : 0, bw.utf8.first == lowerTyped.utf8.first ? 1 : 0,
+                pair(ctx.b, best.word), pair(best.word, r1i), pair(ctx.b, ti), pair(ti, r1i),
+                min(best.score - second, 10), r2i == nil ? 0 : 1,
+                ctx.prev == Lexicon.startToken || ctx.prev == nil ? 1 : 0, CasePattern(typed) == .capitalized ? 1 : 0,
+            ]
+            top = CasePattern(current).apply(to: lexicon.displayForm(best.word))
+        }
         // A capitalised word nobody knows is a name before it is a slip ("Kevyn"): as when it was first typed,
         // only a plain single slip is taken from it.
         if CasePattern(typed) == .capitalized, !typedKnown, lowerCurrent == lowerTyped, t.count < 8,

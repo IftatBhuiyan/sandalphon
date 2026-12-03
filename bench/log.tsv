@@ -1,0 +1,5 @@
+commit	change	non-word fixed %	real-word fixed %	wrong changes per 1,000 words	correct words damaged %	microseconds per key
+32f39f5	baseline: main at 9c7f92c plus short edits (#45) and the diagnosis tool	65.2	9.9	1.78	0.103	62.6
+(next after c50378c)	a learned accept decision beside the rules (Data/decision.txt): rescues a held-back fix at 0.9, vetoes one below 0.7; on sentences held apart from learning: non-word 64.7 -> 66.9, wrong changes 1.55 -> 1.43; valid first names changed 16.5% -> 10.0%	67.2	9.8	1.57	0.088	62.9
+(next)	a learned look-back decision for real words left as typed (Data/lookback.txt): rescue at 0.97, never between a word and its own longer or shorter form; held-apart sentences: real-word 10.5 -> 13.7, wrong changes 1.43 -> 1.44	67.2	12.8	1.57	0.089	60.3
+(next)	learned key costs folded in (was PR #41), both decision models retrained on them; rescue 0.95, veto 0.5, look-back 0.95, with guards for word endings, the user's own repairs and alternating letters; held-apart sentences: 67.3 / 15.6 / 0.57 / 0.013; valid first names changed 11.5%, rare valid words 7.3%	67.6	14.5	1.12	0.057	59.9

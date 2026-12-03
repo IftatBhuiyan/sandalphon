@@ -14,9 +14,11 @@ asked to type is what was meant; the text they left in the box is what was typed
 left are wrong.
 
 The dataset is free for non-commercial use with attribution, which is not compatible with redistributing it
-here, so **no sentence, keystroke log or per-sentence file from it is in this repository**. The one thing
-derived from it that is here is `Data/rhythm.txt`: ten aggregate numbers, shipped with the authors' permission
-(see [Typing rhythm](#typing-rhythm---real-timed) below). To run the benchmark:
+here, so **none of its sentences, keystrokes or participant data are in this repository**, and neither are the
+benchmark files made from them. Two things derived from it are here, both aggregate numbers included with the
+authors' permission: `Data/typing_costs.txt`, statistics of how often one letter is hit for another and the like
+(see "The costs of typing mistakes" below), and `Data/rhythm.txt`, ten numbers about the time between keys (see
+[Typing rhythm](#typing-rhythm---real-timed) below). To run the benchmark:
 
 1. Download `Keystrokes.zip` (1.5 GB) from the page above, to a folder outside this repository.
 2. `python3 scripts/prepare_real_typing.py Keystrokes.zip OUT_DIR` (about four minutes). It writes lines of
@@ -34,6 +36,32 @@ What it does not cover: the mistakes are from 168,000 people, but the sentences 
 1,400 (mostly business email and news), so the vocabulary is narrow; people were
 copying rather than composing, and mistakes that add or drop a space are left out because the words no longer
 line up.
+
+## The costs of typing mistakes (`Data/typing_costs.txt`)
+
+How much each slip counts against a correction (one letter for another, a letter left out, two swapped) is
+learned from the same dataset, from sentences the benchmark above is not reported on. To regenerate it, after
+steps 1 and 2 above:
+
+```sh
+python3 scripts/learn_error_costs.py split OUT_DIR LEARN_DIR
+python3 scripts/learn_error_costs.py learn Data/typing_costs.txt LEARN_DIR/learn-final.tsv --report
+sandalphon-eval Data --real LEARN_DIR/tune.tsv
+```
+
+`split` leaves the half behind `bench-test.tsv` unread and divides the development half by sentence: 60% to
+learn from, 40% (`tune.tsv`) to measure on. `learn` lines each mistyped word up against the word that was
+meant, counts every kind of slip against how often it could have happened, and turns the rates into costs on
+the scale the engine already used (-ln(rate) / K, with K set so that a neighbouring key still costs 0.55 at
+the median). Rare events lean on the hand-set costs. The file holds numbers indexed by letter and nothing else.
+Keep `LEARN_DIR` outside the repository too.
+
+Without the file the engine uses the hand-set costs built into `Sources/TypeEngine/KeyboardModel.swift`. With
+it, a left-out letter costs about half as much, so how far the search reaches (`learnedReach` there) is set
+lower to match, except for words of four letters (1.0 instead of 1.1, re-checked after the wider language data
+and the limits for everyday slips), and so is the limit for changing a word of four to seven letters outright (0.9
+instead of 0.96). Two letters taking turns ("uhuh") are left alone, since a stray first key is cheaper too. Costs for stray letters are learned as well (`--extra`) but did worse than the hand-set ones
+and are left out.
 
 ## Typing rhythm (`--real-timed`)
 
@@ -70,29 +98,31 @@ fixed next to nothing more while changing a few more words wrongly; a pause befo
 inside an unfamiliar name typed correctly, and discounting it damaged those. A pause where a letter is missing is both common (most
 missing letters have one) and specific about where the letter goes.
 
-**Result** on `tune.tsv` (135,541 sentences, 16,511 mistakes, 917,333 correctly typed words), with the language
-data and engine of December 2026:
+**Result** on `tune.tsv` (135,541 sentences, 16,511 mistakes, 917,333 correctly typed words), with the engine of
+`engine-next` at e165a52 (learned key costs and the learned decisions):
 
-| | fixed | changed to the wrong word | left | correct words damaged | sentences with a mistake that came out right | µs per key |
-|---|---|---|---|---|---|---|
-| without timing | 49.1% (8,106) | 3.3% (544) | 47.6% | 258 | 45.6% | 47.4 |
-| with timing | 49.9% (8,239) | 3.2% (528) | 46.9% | 258 | 46.4% | 48.1 |
-| with timing, median of the gaps so far | 49.7% (8,212) | 3.2% (527) | 47.1% | 258 | 46.2% | |
+| | fixed | changed to the wrong word | left | correct words damaged | sentences with a mistake that came out right | wrong changes per 1,000 words | µs per key |
+|---|---|---|---|---|---|---|---|
+| without timing | 51.5% | 2.6% | 45.9% | 16 | 48.2% | 0.54 | 54.9 |
+| with timing | 51.7% | 2.8% | 45.5% | 21 | 48.3% | 0.59 | 57.9 |
+| with timing, median of the gaps so far | 51.5% | 2.6% | 45.9% | 23 | 48.1% | 0.56 | 56.9 |
 
 | mistake | n | fixed without | fixed with |
 |---|---|---|---|
-| letter missing | 2,180 | 67.7% | 72.3% |
-| last letter missing | 1,678 | 25.4% | 27.2% |
-| one of a double letter missing | 352 | 69.9% | 70.2% |
-| several slips | 1,805 | 13.4% | 14.6% |
-| what was typed is not a word | 11,614 | 64.9% | 65.9% |
-| what was typed is a word | 4,897 | 11.5% | 12.0% |
+| letter missing | 2,180 | 76.3% | 78.4% |
+| last letter missing | 1,678 | 29.0% | 31.4% |
+| one of a double letter missing | 352 | 69.6% | 69.0% |
+| several slips | 1,805 | 15.6% | 17.1% |
+| what was typed is not a word | 11,614 | 66.7% | 66.8% |
+| what was typed is a word | 4,897 | 15.6% | 15.8% |
 
-The other kinds move by 0.2 points or less. (Time per key is from 8,000 of the sentences, three alternating runs; the
-search for candidates is untouched, and the extra is the second costing of a few of them.) The table was learned from `learn.tsv` and the two strengths were
-set on `tune.tsv`, so this is a development result, not a held-out one; `test.tsv` has not been used. The gain
-is smaller with the running median because each sentence here is typed cold, and the first eight gaps of a
-sentence have no ratio; ordinary typing runs longer.
+Before the learned key costs the same table gave 0.8 points more fixed and fewer wrong changes; the learned costs
+already make a left-out letter about half as dear, and most of what a pause added is now found without it. What
+is left is about as many new wrong changes as new fixes. Lowering the two strengths to 1 gives 51.9% to 52.0%
+fixed and 0.58 wrong changes per 1,000 words, still no clear gain, so they are left as they were. (Time per key
+is from 8,000 of the sentences, three alternating runs, the median shown; runs vary by about 10%.) The table was
+learned from `learn.tsv` and the strengths set on `tune.tsv`, so this is a development result, not a held-out
+one; `test.tsv` has not been used.
 
 ## The release scorecard
 

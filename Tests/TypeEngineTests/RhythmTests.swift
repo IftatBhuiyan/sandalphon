@@ -20,13 +20,14 @@ final class RhythmTests: XCTestCase {
     }
 
     func testAPauseWhereALetterIsMissingSettlesTheWord() {
-        // "shoked" could be "shocked" or "showed", "unsual" "unusual" or "usual": too close to call from the
-        // letters alone, so they are left as typed.
-        XCTAssertEqual(session().simulate(typing: "he was more shoked and sad "), "he was more shoked and sad ")
-        XCTAssertEqual(session().simulate(typing: "that seems unsual to me "), "that seems unsual to me ")
+        // With little context to go on, "macine" and "counry" are not certain enough to change outright, so
+        // they are left as typed. (With the learned key costs, "shoked" and "unsual", the examples here before,
+        // are settled without timing.)
+        XCTAssertEqual(session().simulate(typing: "it was macine for us "), "it was macine for us ")
+        XCTAssertEqual(session().simulate(typing: "it was counry for us "), "it was counry for us ")
         // A pause just where the letter should have been says which.
-        XCTAssertEqual(type("he was more shoked and sad ", pause: 2.5, before: "ked"), "he was more shocked and sad ")
-        XCTAssertEqual(type("that seems unsual to me ", pause: 2.5, before: "sual"), "that seems unusual to me ")
+        XCTAssertEqual(type("it was macine for us ", pause: 2.5, before: "ine"), "it was machine for us ")
+        XCTAssertEqual(type("it was counry for us ", pause: 2.5, before: "ry for"), "it was country for us ")
     }
 
     func testTypingAtAnEvenPaceChangesNothing() {
