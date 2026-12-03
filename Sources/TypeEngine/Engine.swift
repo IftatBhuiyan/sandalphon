@@ -82,10 +82,10 @@ public final class Engine {
     var midSlips: Float = env("SANDALPHON_MID_SLIPS") ?? 1.2
     var acceptModel: AcceptModel?
     var lookBackModel: AcceptModel?
-    static var lookBackRescue: Float = ProcessInfo.processInfo.environment["SANDALPHON_LB_RESCUE"].flatMap(Float.init) ?? 0.97
+    static var lookBackRescue: Float = ProcessInfo.processInfo.environment["SANDALPHON_LB_RESCUE"].flatMap(Float.init) ?? 0.95
     static var lookBackVeto: Float = ProcessInfo.processInfo.environment["SANDALPHON_LB_VETO"].flatMap(Float.init) ?? 0
-    static var acceptRescue: Float = ProcessInfo.processInfo.environment["SANDALPHON_RESCUE"].flatMap(Float.init) ?? 0.9
-    static var acceptVeto: Float = ProcessInfo.processInfo.environment["SANDALPHON_VETO"].flatMap(Float.init) ?? 0.7
+    static var acceptRescue: Float = ProcessInfo.processInfo.environment["SANDALPHON_RESCUE"].flatMap(Float.init) ?? 0.95
+    static var acceptVeto: Float = ProcessInfo.processInfo.environment["SANDALPHON_VETO"].flatMap(Float.init) ?? 0.5
     var midSlipsFrom: Int = 5
     var midSlipsMargin: Float = 2
     var midSlipsCommon: Float = -12
@@ -403,7 +403,12 @@ public final class Engine {
             let top = differing(pattern.apply(to: best.display), from: typed)
             if let fix = ruled {
                 if fix == top, sure < Engine.acceptVeto { return nil }
-            } else if sure >= Engine.acceptRescue, user.count(lower) == 0 { return top } // not a word they have left standing
+            } else if sure >= Engine.acceptRescue, user.count(lower) == 0, // not a word they have left standing
+                      user.fixes[lower] == nil, // nor one they repair by hand: their own repairs decide that
+                      !(t.count >= 4 && t[0] != t[1] && (2..<t.count).allSatisfy({ t[$0] == t[$0 - 2] })), // "uhuh"
+                      !lower.hasPrefix(best.key) { // nor a word with an ending of its own ("oughta", "mikey"): the rules judge those
+                return top
+            }
         }
         if let fix = ruled { return fix }
         // A letter typed too early ("ihim", "ethe") is a second reading, tried only when the ordinary one finds
@@ -432,7 +437,7 @@ public final class Engine {
         // A long word typed fast can hold two or three slips at once ("unibveraiyt"). That much damage is
         // accepted only when no other word comes close, and when the letters as typed could not be a word
         // at all: a rare but real word ("abiogenesis") is made of ordinary letter runs, a slip is not.
-        // (The search itself stops at `KeyboardModel.maxCost(length:)`; looking further cost a quarter more time per
+        // (The search itself stops at `keyboard.maxCost(length:)`; looking further cost a quarter more time per
         // word for no measurable gain.)
         var limit = t.count >= 8 && severalSlips > 0
             ? max(usual, severalSlips + severalSlipsPerLetter * Float(t.count - 8)) : usual
@@ -704,7 +709,7 @@ public final class Engine {
             Float(min(list.filter { $0.cost <= best.cost + 0.3 }.count, 5)),
             best.key.contains(" ") ? 1 : 0,
             best.key.utf8.first == lower.utf8.first ? 1 : 0,
-            best.cost / KeyboardModel.maxCost(length: t.count),
+            best.cost / keyboard.maxCost(length: t.count),
             pair,
             log(max(probability(lower, nil, ctx), 1e-12)),
         ]
@@ -902,6 +907,8 @@ public final class Engine {
         // meant is grammar, and the words around say too little about it.
         let a = normalize(typed), b = top.lowercased()
         if a.hasPrefix(b) || b.hasPrefix(a) { return nil }
+        // The same for two endings of one longer word ("assures", "assured"; "resend", "resent").
+        if min(a.count, b.count) >= 6, a.commonPrefix(with: b).count >= min(a.count, b.count) - 2 { return nil }
         return sure >= Engine.lookBackRescue && user.count(a) == 0 ? top : nil
     }
 
