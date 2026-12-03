@@ -20,6 +20,7 @@ The benchmark decides, not opinion and not review rounds. A change is kept only 
    - wrong changes per 1,000 words: the same or lower;
    - correct words damaged: 0.14% or lower;
    - time per key: unchanged (it varies by a few µs between runs; compare alternating runs);
+   - valid words that are not in the dictionary: `sandalphon-eval Data --unknown LIST` on a list of rare valid words and a list of lowercase first names must not change more of them than before. The typing data holds few rare words, so it cannot see this harm; a looser threshold once gained a point there while changing 40% more rare words.
    - `swift test` passes.
    A change that only raises "fixed" by raising wrong changes is not kept.
 5. **Keep or revert.** Kept: add a test for the behaviour, append a line to `bench/log.tsv` (commit, what changed, the four numbers, µs per key), commit, push. Not kept: `git checkout` the files and write one line in the commit log or notes saying what was tried and why it lost, so nobody tries it again.
@@ -37,6 +38,9 @@ The benchmark decides, not opinion and not review rounds. A change is kept only 
 
 ## Learned parts
 `Data/decision.txt` is learned from the development file (`scripts/learn_decision.py`), so the whole-file numbers flatter it. For any change that learns from the data, split the file by sentence as that script does, and judge on the sentences held apart; log both.
+
+## What the remaining misses are (so you do not chase the unreachable)
+On sentences held apart from learning, about 47% of mistakes are left. Roughly: 23 points are real words (mostly grammar: `you`/`your`, singular/plural, tense), 8.5 are non-words whose right word is ranked first but is a rare word or name, 8.4 are "not found" of which most are artefacts (a `/` typed for the full stop at the end of a word, single letters), 2.6 have an intended word outside the dictionary. `--diagnose --verbose` prints examples for each.
 
 ## Traps met so far
 - A rule that fixes the example in front of you usually changes valid words nobody thought of (names, laughter such as `ahaha`, identifiers such as `stderr`, rare words). Before keeping it, run `--unknown` on a list of names and of rare valid words and compare the count with the baseline.

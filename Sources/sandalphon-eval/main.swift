@@ -175,7 +175,7 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
     // --diagnose: for every mistake not fixed, was the word that was meant found by the search at all, and where
     // did it rank? (The words before it are taken as meant, so this is the search at its best.)
     let diagnose = args.contains("--diagnose")
-    var why: [String: [String: Int]] = [:]
+    var why: [String: [String: Int]] = [:], examples: [String: [String: Int]] = [:]
     func miss(_ meant: String, _ was: String, _ before: [String], wrong: Bool) {
         let list = engine.ranked(was, context: before)
         let place = list.firstIndex { $0.key == meant }
@@ -186,6 +186,7 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
         else { reason = "not found by the search" }
         if wrong { reason += " [changed to another word]" }
         for key in ["all", "kind: " + kind(meant, was), "length: " + bucket(meant)] { why[key, default: [:]][reason, default: 0] += 1 }
+        examples[reason, default: [:]]["\(was) (\(meant))", default: 0] += 1
     }
     let started = Date()
     var keysTyped = 0
@@ -303,6 +304,11 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
             for (reason, c) in reasons.sorted(by: { $0.value > $1.value }) {
                 print(String(format: "      %6d  %5.1f%%  %@", c, 100 * Double(c) / Double(max(all[0], 1)), reason))
             }
+        }
+    }
+    if diagnose, args.contains("--verbose") {
+        for (reason, pairs) in examples.sorted(by: { $0.value.values.reduce(0, +) > $1.value.values.reduce(0, +) }) {
+            print("  e.g. \(reason) (\(pairs.count) different):", pairs.sorted { $0.value > $1.value }.prefix(45).map { "\($0.key) x\($0.value)" }.joined(separator: ", "))
         }
     }
     if args.contains("--verbose") {
