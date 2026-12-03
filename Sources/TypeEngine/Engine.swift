@@ -843,6 +843,10 @@ public final class Engine {
             if best == nil || score > best!.score { best = (ci, score) }
         }
         guard let best, lexicon.logP[Int(best.word)] > -16.5 else { return nil }
+        // A capitalised word nobody knows is a name before it is a slip ("Kevyn"): as when it was first typed,
+        // only a plain single slip is taken from it.
+        if CasePattern(typed) == .capitalized, !typedKnown, lowerCurrent == lowerTyped, t.count < 8,
+           (costs[best.word] ?? .infinity) > (t.count <= 3 ? autoCostTiny : autoCostShort) { return nil }
         let margin = (typedKnown && lowerCurrent == lowerTyped) ? retroMarginKnown : retroMarginUnknown
         guard best.score - currentScore >= margin else { return nil }
         let pattern = CasePattern(current)
