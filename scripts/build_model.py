@@ -11,9 +11,10 @@ Writes Data/conv_vocab.txt ("word count" per line, line number = id; id 0 is the
 Data/conv2.bin (u32 a, b, count; grouped by a, most frequent first) and
 Data/conv3.bin (u32 a, b, c, count; grouped by a,b, most frequent first).
 Every word a kept pair or triple uses keeps its row (with a count of at least 1), and the script stops with an
-error, writing nothing, if any pair or triple would point at a word that is not in conv_vocab.txt.
+error, writing nothing, if any pair or triple would point at a word that is not in conv_vocab.txt. The three files
+are written under temporary names, checked, and moved into place together: a failed run leaves the old ones.
 """
-import sys, os, struct
+import array, os, struct, sys
 src, out = sys.argv[1], sys.argv[2]
 min2 = int(sys.argv[3]) if len(sys.argv) > 3 else 10
 min3 = int(sys.argv[4]) if len(sys.argv) > 4 else 15
@@ -49,10 +50,50 @@ if words:
     tri = [(a, b, -max(1, round(-n * scale)), c) for a, b, n, c in tri]
 if used >= len(vocab):
     sys.exit(f"build_model: a pair or triple uses word id {used}, but conv_vocab.txt would have only {len(vocab)} rows")
-with open(os.path.join(out, "conv_vocab.txt"), "w") as f:
-    for w, c in vocab: f.write(f"{w} {c}\n")
-with open(os.path.join(out, "conv2.bin"), "wb") as f:
-    for a, c, b in bi: f.write(struct.pack("<III", a, b, -c))
-with open(os.path.join(out, "conv3.bin"), "wb") as f:
-    for a, b, n, c in tri: f.write(struct.pack("<IIII", a, b, c, -n))
+# The three files only work together, so they are written under temporary names, read back and checked, and only
+# then moved into place; on any failure the files already in `out` are left as they were.
+NAMES = ("conv_vocab.txt", "conv2.bin", "conv3.bin")
+tmp = {n: os.path.join(out, f".{n}.tmp") for n in NAMES}
+final = {n: os.path.join(out, n) for n in NAMES}
+
+
+def check():
+    rows = sum(1 for _ in open(tmp["conv_vocab.txt"]))
+    for n, width, items in (("conv2.bin", 3, len(bi)), ("conv3.bin", 4, len(tri))):
+        a = array.array("I")
+        with open(tmp[n], "rb") as f: a.fromfile(f, os.path.getsize(tmp[n]) // 4)
+        if len(a) != width * items or os.path.getsize(tmp[n]) != 4 * width * items:
+            raise RuntimeError(f"{n} has {os.path.getsize(tmp[n])} bytes, expected {4 * width * items}")
+        if any(max(a[i::width], default=0) >= rows for i in range(width - 1)):
+            raise RuntimeError(f"{n} points past the {rows} rows of conv_vocab.txt")
+    if rows != len(vocab): raise RuntimeError(f"conv_vocab.txt has {rows} rows, expected {len(vocab)}")
+    for n in NAMES:
+        if os.path.lexists(final[n]) and not os.path.isfile(final[n]): raise RuntimeError(f"{final[n]} is not a file")
+
+
+saved = []
+try:
+    with open(tmp["conv_vocab.txt"], "w") as f:
+        for w, c in vocab: f.write(f"{w} {c}\n")
+    with open(tmp["conv2.bin"], "wb") as f:
+        for a, c, b in bi: f.write(struct.pack("<III", a, b, -c))
+    with open(tmp["conv3.bin"], "wb") as f:
+        for a, b, n, c in tri: f.write(struct.pack("<IIII", a, b, c, -n))
+    check()
+    for n in NAMES:  # keep the old files under a second name until all three new ones are in place
+        if os.path.exists(final[n]): os.link(final[n], final[n] + ".old"); saved.append(n)
+    try:
+        for n in NAMES: os.replace(tmp[n], final[n])
+    except BaseException:
+        for n in saved: os.replace(final[n] + ".old", final[n])
+        for n in NAMES:
+            if n not in saved and os.path.exists(final[n]) and not os.path.exists(tmp[n]): os.remove(final[n])
+        raise
+except BaseException as e:
+    for n in NAMES:
+        if os.path.lexists(tmp[n]): os.remove(tmp[n])
+    sys.exit(f"build_model: failed, {out} left as it was: {e!r}")
+finally:
+    for n in saved:
+        if os.path.lexists(final[n] + ".old"): os.remove(final[n] + ".old")
 print(len(vocab), len(bi), len(tri))

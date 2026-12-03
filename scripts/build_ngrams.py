@@ -11,6 +11,8 @@ Works on text of any size in bounded memory: the input is counted a chunk of lin
 chunks at once, one per process), each chunk's pair and triple counts are written to disk sorted, and
 the chunks are then added up one slice of the sorted order at a time. The chunk files live in
 OUT_DIR/chunks while it runs (about 20 bytes for each distinct pair or triple in a chunk).
+OUT_DIR must be new or empty, or one this script made before (it holds a .build_ngrams file); the script
+deletes and replaces files only in such a folder, and refuses any other.
 
 By default every pair and triple is written, however rare: the cut-off belongs after sources are mixed
 (mix_counts.py, build_model.py), since a pair just under it in two sources can pass once they are added.
@@ -22,6 +24,7 @@ no uni.txt, bi.txt or tri.txt behind; they are written under temporary names and
 import array, bisect, collections, concurrent.futures, mmap, os, re, shutil, sys
 
 B = 1 << 17
+MARK = ".build_ngrams"  # marks a folder this script made, the only kind it deletes in
 KEEP = 1            # pairs and triples seen fewer times than this are not written (--keep)
 SLICE = 3_000_000   # chunk entries added up in memory at a time, per process
 TOK = re.compile(r"[a-z]+(?:'[a-z]+)*")
@@ -184,6 +187,12 @@ def main():
         del args[2:4]
     global TMP
     data, out = args
+    # OUT_DIR is the script's own: it creates it with a MARK file and deletes or replaces files only in a folder
+    # that has one, so pointing it at the wrong folder cannot remove anything there.
+    if os.path.isdir(out) and os.listdir(out) and not os.path.isfile(os.path.join(out, MARK)):
+        sys.exit(f"build_ngrams: {out} has files and was not made by this script (no {MARK}); give a new folder")
+    os.makedirs(out, exist_ok=True)
+    open(os.path.join(out, MARK), "w").close()
     TMP = tmp = os.path.join(out, "chunks")
     shutil.rmtree(tmp, ignore_errors=True)
     os.makedirs(tmp)
