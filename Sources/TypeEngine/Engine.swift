@@ -82,7 +82,7 @@ public final class Engine {
     var midSlips: Float = env("SANDALPHON_MID_SLIPS") ?? 1.2
     var midSlipsFrom: Int = 5
     var midSlipsMargin: Float = 2
-    var midSlipsCommon: Float = -13.5
+    var midSlipsCommon: Float = -12
     /// Two or three letters that are not a word: how far the fix may be when the word before supports it, how
     /// often that pair must have been seen, and how common the fix must be. SANDALPHON_TINY_CTX=0 switches it off.
     var tinyWithContext: Float = env("SANDALPHON_TINY_CTX") ?? 0.95
@@ -369,8 +369,12 @@ public final class Engine {
         if let fix = judge(typed: typed, lower: lower, t: t, pattern: pattern, ctx: ctx, early: false, cands: &cands) { return fix }
         // A letter typed too early ("ihim", "ethe") is a second reading, tried only when the ordinary one finds
         // nothing to fix: it may add a correction, never change one ("ucut" stays "uncut").
-        guard t.count <= 5, keyboard.typedEarly(t) else { return nil }
-        return judge(typed: typed, lower: lower, t: t, pattern: pattern, ctx: ctx, early: true, cands: &cands)
+        guard t.count <= KeyboardModel.earlyMax, keyboard.typedEarly(t) else { return nil }
+        // (If this reading is turned down too, the suggestions stay those of the ordinary one.)
+        var second: [Candidate]?
+        guard let fix = judge(typed: typed, lower: lower, t: t, pattern: pattern, ctx: ctx, early: true, cands: &second) else { return nil }
+        cands = second
+        return fix
     }
 
     /// The best correction for a word that is not a word, if it is certain enough to make outright.

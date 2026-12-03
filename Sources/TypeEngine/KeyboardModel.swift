@@ -12,6 +12,9 @@ struct KeyboardModel {
     /// many letters ahead its real place may be.
     static var early: Float = ProcessInfo.processInfo.environment["SANDALPHON_EARLY"].flatMap(Float.init) ?? 0.6
     static var earlyFirst: Float = ProcessInfo.processInfo.environment["SANDALPHON_EARLY_FIRST"].flatMap(Float.init) ?? 0.84
+    /// The longest word it is looked for in. In a longer one a repeated letter a few places on is ordinary
+    /// spelling ("alate", "preprint").
+    static let earlyMax = 4
     static var earlyReach: Int = ProcessInfo.processInfo.environment["SANDALPHON_EARLY_REACH"].flatMap(Int.init) ?? 3
 
     /// sub[intended * 27 + typed]
@@ -63,11 +66,9 @@ struct KeyboardModel {
             if j == 0 { out[j] *= KeyboardModel.firstLetterMultiplier }
             // A letter typed too early: the finger for a letter that is coming up gets there first ("ihim").
             let ahead = (j + 2 < t.count && t[j] == t[j + 2]) || (KeyboardModel.earlyReach >= 3 && j + 3 < t.count && t[j] == t[j + 3])
-            // Only in short words, where it is the common slip; in a long one ("preprint") a repeated letter
-            // a few places on is ordinary spelling.
             // Letters taking turns ("uhuh", "ahaha") are meant.
             let turns = (j + 3 < t.count && t[j] == t[j + 2] && t[j + 1] == t[j + 3]) || (j > 0 && j + 2 < t.count && t[j] == t[j + 2] && t[j - 1] == t[j + 1])
-            if early, t.count <= 5, ahead, !turns, (j == 0 || t[j] != t[j - 1]), j + 1 < t.count, t[j] != t[j + 1] {
+            if early, t.count <= KeyboardModel.earlyMax, ahead, !turns, (j == 0 || t[j] != t[j - 1]), j + 1 < t.count, t[j] != t[j + 1] {
                 let c = j == 0 ? KeyboardModel.earlyFirst : KeyboardModel.early
                 if c < out[j] { out[j] = c }
             }

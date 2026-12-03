@@ -409,6 +409,9 @@ final class TypingTests: XCTestCase {
         XCTAssertEqual(s.simulate(typing: "redirect to stderr "), "Redirect to stderr ")
         XCTAssertEqual(s.simulate(typing: "ask kevvan to call "), "Ask kevvan to call ")
         XCTAssertEqual(s.simulate(typing: "grrrr "), "Grrrr ")
+        // Rare words the dictionary does not hold.
+        XCTAssertEqual(s.simulate(typing: "the alate ants swarm "), "The alate ants swarm ")
+        XCTAssertEqual(s.simulate(typing: "the upbid triggered an audit "), "The upbid triggered an audit ")
         // The too-early reading never replaces a fix the ordinary one makes, nor blocks one; letters taking turns are meant.
         XCTAssertEqual(s.simulate(typing: "leave the video ucut "), "Leave the video uncut ")
         XCTAssertEqual(s.simulate(typing: "she aasks politely "), "She asks politely ")
