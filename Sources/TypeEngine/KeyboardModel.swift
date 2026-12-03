@@ -73,6 +73,12 @@ struct KeyboardModel {
         return out
     }
 
+    /// Whether `t` holds a key that `extraCosts` would take for a letter typed too early.
+    func typedEarly(_ t: [UInt8]) -> Bool {
+        let plain = extraCosts(t), early = extraCosts(t, early: true)
+        return zip(plain, early).contains { $0 != $1 }
+    }
+
     /// Cost of the typist leaving out intended character `c` at intended position `pos`.
     @inline(__always) func omit(_ c: UInt8, parent: UInt8, pos: Int) -> Float {
         if c == apostropheCode { return 0.1 }

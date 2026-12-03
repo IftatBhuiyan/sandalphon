@@ -401,6 +401,10 @@ final class TypingTests: XCTestCase {
         XCTAssertEqual(s.simulate(typing: "this sis of mine "), "This sis of mine ")
         XCTAssertEqual(s.simulate(typing: "the coactivity was high "), "The coactivity was high ")
         XCTAssertEqual(s.simulate(typing: "Kevyn will call tomorrow "), "Kevyn will call tomorrow ")
+        XCTAssertEqual(s.simulate(typing: "oh ahaha "), "Oh ahaha ")
+        XCTAssertEqual(s.simulate(typing: "ask anana to call "), "Ask anana to call ")
+        XCTAssertEqual(s.simulate(typing: "ask kevyn to call "), "Ask kevyn to call ")
+        XCTAssertEqual(s.simulate(typing: "ask aryyn to call "), "Ask aryyn to call ")
     }
 
 }

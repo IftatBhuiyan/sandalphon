@@ -394,6 +394,14 @@ public final class Engine {
         } else if best.cost > limit { return nil }
         // A capitalised word nobody knows is a name before it is a slip ("Kevyn"): no extra reach for those.
         if best.cost > usual, t.count < 8, pattern == .capitalized { return nil }
+        // The extra reach is for two slips. One wrong letter that far from its key ("kevyn") is more likely a
+        // name spelt its own way.
+        if best.cost > usual, t.count >= midSlipsFrom, t.count < 8, best.key.utf8.count == t.count,
+           zip(best.key.utf8, lower.utf8).reduce(0, { $0 + ($1.0 == $1.1 ? 0 : 1) }) == 1 { return nil }
+        // A letter typed too early is only taken as that when the word it leaves is a very common one ("him",
+        // "the"); "ahaha" and "anana" are left alone.
+        if t.count <= 5, best.key.utf8.count == t.count - 1, keyboard.typedEarly(t),
+           let bi = lexicon.index[best.key], lexicon.logP[Int(bi)] < tinyCommon { return nil }
         if best.cost > usual, t.count >= 4 {
             if list.count > 1, best.score - list[1].score < margin * (t.count >= 8 ? 2 : midSlipsMargin) { return nil }
             if lexicon.oddTrigrams(t) == 0 { return nil }
