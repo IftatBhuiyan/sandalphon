@@ -342,14 +342,20 @@ public final class TypingSession {
             rawTokenBroken = !ch.isWhitespace
         } else if !word.isEmpty && !dirty {
             var final = word
+            var heldBack = false
             if autocorrectEnabled {
                 // Spelling: normally already worked out while the word was being typed.
                 // Before a semicolon, a stem that only exists with an apostrophe ("couldn", "didn") is left alone:
                 // the semicolon may be a slip for the apostrophe, settled when the next word is finished.
                 let awaitsApostrophe = ch == ";" && engine.startsContraction(word) && !engine.isKnown(normalize(word))
-                // On Return, which may send the text, a fix the user taught it could not be undone: leave those out.
-                if !awaitsApostrophe, let fix = analysed && !ch.isNewline ? pendingFix
-                    : engine.autocorrection(for: word, context: context, ownFixes: !ch.isNewline) { final = fix }
+                if !awaitsApostrophe {
+                    let fix = analysed ? pendingFix : engine.autocorrection(for: word, context: context)
+                    // On Return, which may send the text, a fix the user taught it could not be undone: leave
+                    // those out.
+                    let safe = ch.isNewline ? engine.autocorrection(for: word, context: context, ownFixes: false) : fix
+                    heldBack = safe != fix
+                    if let safe { final = safe }
+                }
                 // Capital at the start of a sentence.
                 if capitalizeSentences, context == [Lexicon.startToken], !(atFieldStart && !capitalizeFieldStart),
                    let first = final.first, first.isLowercase, final.dropFirst().allSatisfy({ !$0.isUppercase }) {
@@ -397,6 +403,8 @@ public final class TypingSession {
                 engine.learnOwnFix(typed: r.typed, word: word, after: r.prev)
             }
             commit(final)
+            // A word left standing only because its fix was held back is not one the user chose to keep.
+            if heldBack, learningEnabled, !replacedPrevious { engine.unlearn(word: final, context: left) }
             committed = final
             atFieldStart = false
         }

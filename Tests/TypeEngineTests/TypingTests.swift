@@ -377,6 +377,7 @@ final class TypingTests: XCTestCase {
         w.capitalizeSentences = false
         for _ in 0..<2 { _ = w.simulate(typing: "the kalendr" + del(7) + "calendar is full ") }
         for _ in 0..<2 { _ = w.simulate(typing: "the impr\u{8}ort is ") }
+        for _ in 0..<2 { _ = w.simulate(typing: "the imrt\u{8}\u{8}port is ") }
         XCTAssertTrue(w.engine.user.fixes.isEmpty)
         // Deleting a word and starting something else with punctuation is not a repair of it, before the
         // word or after an opening bracket.
@@ -529,14 +530,15 @@ final class TypingTests: XCTestCase {
         let s = session()
         s.capitalizeSentences = false
         for _ in 0..<2 { _ = s.simulate(typing: "the kalendr " + del(8) + "calendar ") }
-        // Before punctuation it can be undone with Backspace like any other fix.
-        XCTAssertEqual(s.simulate(typing: "the kalendr, "), "the calendar, ")
         // Not on Return, which may send the text, whether the word was typed here in full or only in part.
         XCTAssertEqual(s.simulate(typing: "the kalendr\n"), "the kalendr\n")
         var buffer = "the kalend"
         s.seed(textBeforeCaret: buffer)
         feed(s, "r\n", into: &buffer)
         XCTAssertEqual(buffer, "the kalendr\n")
+        // That was not the user keeping the word: before punctuation, where Backspace undoes it, it is still made.
+        XCTAssertEqual(s.engine.user.count("kalendr"), 0)
+        XCTAssertEqual(s.simulate(typing: "the kalendr, "), "the calendar, ")
     }
 
     func testCountsFollowWhatStandsAfterAnUndo() {
