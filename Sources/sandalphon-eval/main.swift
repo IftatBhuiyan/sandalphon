@@ -101,6 +101,7 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
         byLength[bucket(a), default: [0, 0, 0]][column] += 1
         byForm[engine.isKnown(b) ? "what was typed is a word" : "what was typed is not a word", default: [0, 0, 0]][column] += 1
     }
+    var severalLeft: [String] = []
     let started = Date()
     var keysTyped = 0
     for line in text.split(whereSeparator: \.isNewline).prefix(limit) {
@@ -136,7 +137,10 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
                     if out[k] != typed[k] {
                         count(words[k], typed[k], 2)
                         wrongs["\(typed[k])->\(out[k] ?? "(gone)") (\(words[k]))", default: 0] += 1
-                    } else { lefts["\(typed[k]) (\(words[k]))", default: 0] += 1 }
+                    } else {
+                        lefts["\(typed[k]) (\(words[k]))", default: 0] += 1
+                        if kind(words[k], typed[k]) == "several slips", !engine.isKnown(typed[k]) { severalLeft.append("\(typed[k]) (\(words[k]))") }
+                    }
                 }
             } else if out[k] == words[k] { intact += 1 } else {
                 damaged += 1
@@ -171,6 +175,7 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
         print("  most often wrong:", top(wrongs, 40))
         print("  most often left:", top(lefts, 60))
         print("  most often damaged:", top(harms, 40))
+        print("  several slips left (\(severalLeft.count)):", severalLeft.prefix(220).joined(separator: ", "))
     }
     exit(0)
 }
