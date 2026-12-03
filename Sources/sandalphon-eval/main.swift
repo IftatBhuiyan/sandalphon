@@ -66,8 +66,13 @@ if let i = args.firstIndex(of: "--lookback-evidence"), i + 2 < args.count {
     // The same for look-back: one line per real word left as typed that has another word near it, with what the
     // engine knows once the next two words are there. `--lookback-evidence FILE OUT`.
     guard let text = try? String(contentsOfFile: args[i + 1], encoding: .utf8) else { exit(1) }
-    var out = "sentence\tright\tmistake\tapplied\t" + Engine.lookBackNames.joined(separator: "\t") + "\n"
+    // With --with-words each line also ends with the line number, the position and the two words, for experiments
+    // that score the sentence another way. Such a file holds text from the typing data: it is never committed.
+    let withWords = args.contains("--with-words")
+    var out = "sentence\tright\tmistake\tapplied\t" + Engine.lookBackNames.joined(separator: "\t") + (withWords ? "\tline\tposition\ttyped\tbest" : "") + "\n"
+    var lineNumber = -1
     for line in text.split(whereSeparator: \.isNewline) {
+        lineNumber += 1
         let halves = line.split(separator: "\t")
         guard halves.count == 2 else { continue }
         let meant = halves[0].split(separator: " ").map(String.init), typed = halves[1].split(separator: " ").map(String.init)
@@ -79,7 +84,8 @@ if let i = args.firstIndex(of: "--lookback-evidence"), i + 2 < args.count {
             guard let e = engine.lookBackEvidence(typed: typed[k], left: Array(before), right: Array(after)) else { continue }
             let right = e.best == meant[k].lowercased() ? 1 : 0, mistake = meant[k].lowercased() != typed[k].lowercased() ? 1 : 0
             let applied = e.ruled.map { $0.lowercased() == e.best ? 1 : 2 } ?? 0
-            out += "\(id)\t\(right)\t\(mistake)\t\(applied)\t" + e.numbers.map { String(format: "%.4f", $0) }.joined(separator: "\t") + "\n"
+            out += "\(id)\t\(right)\t\(mistake)\t\(applied)\t" + e.numbers.map { String(format: "%.4f", $0) }.joined(separator: "\t")
+                + (withWords ? "\t\(lineNumber)\t\(k)\t\(typed[k].lowercased())\t\(e.best)" : "") + "\n"
         }
     }
     try? out.write(toFile: args[i + 2], atomically: true, encoding: .utf8)
