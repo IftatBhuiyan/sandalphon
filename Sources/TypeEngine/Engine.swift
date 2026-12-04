@@ -84,6 +84,7 @@ public final class Engine {
     var lookBackModel: AcceptModel?
     static var lookBackRescue: Float = ProcessInfo.processInfo.environment["SANDALPHON_LB_RESCUE"].flatMap(Float.init) ?? 0.95
     static var lookBackVeto: Float = ProcessInfo.processInfo.environment["SANDALPHON_LB_VETO"].flatMap(Float.init) ?? 0
+    static var nameRescue: Float = ProcessInfo.processInfo.environment["SANDALPHON_NAME_RESCUE"].flatMap(Float.init) ?? 0.97
     static var acceptRescue: Float = ProcessInfo.processInfo.environment["SANDALPHON_RESCUE"].flatMap(Float.init) ?? 0.9
     static var acceptVeto: Float = ProcessInfo.processInfo.environment["SANDALPHON_VETO"].flatMap(Float.init) ?? 0.5
     var midSlipsFrom: Int = 5
@@ -382,8 +383,18 @@ public final class Engine {
         // The possessive of a word we know ("the dog's bowl") is fine as it stands.
         if lower.hasSuffix("'s"), isKnown(String(lower.dropLast(2))) { return nil }
         if afterTitle { return differing(CasePattern.capitalized.apply(to: lower), from: typed) }
-        // A capitalised unknown word in the middle of a sentence is almost always a name.
-        if pattern == .capitalized, let prev = ctx.prev, prev != Lexicon.startToken { return nil }
+        // A capitalised unknown word in the middle of a sentence is almost always a name: the rules leave it alone.
+        // Only what was learned from real typing may change it, and only when it is surer than for other words
+        // ("Standford", "Novemeber"; never "Kevyn").
+        if pattern == .capitalized, let prev = ctx.prev, prev != Lexicon.startToken {
+            guard let model = acceptModel, user.count(lower) == 0, user.fixes[lower] == nil else { return nil }
+            let list = corrections(lower: lower, t: t, ctx: ctx)
+            // (And only to a word that is itself written with a capital: "Hsi" is not "His".)
+            guard let best = list.first, !Engine.neverSubstitute.contains(best.key), !lower.hasPrefix(best.key),
+                  best.display != best.key,
+                  model.probability(evidence(typed: typed, lower: lower, t: t, ctx: ctx, list: list)) >= Engine.nameRescue else { return nil }
+            return differing(pattern.apply(to: best.display), from: typed)
+        }
         // A change this person has made by hand at least twice ("improt" -> "import") is made for them, written
         // the way that word is written ("mnodya" -> "Monday"). Only after the word it was made after, never to a
         // word typed with a capital, and only while they have not left the word standing as their own: "rsync"

@@ -793,6 +793,10 @@ final class TypingTests: XCTestCase {
         XCTAssertEqual(s.simulate(typing: "this sis of mine "), "This sis of mine ")
         XCTAssertEqual(s.simulate(typing: "the coactivity was high "), "The coactivity was high ")
         XCTAssertEqual(s.simulate(typing: "Kevyn will call tomorrow "), "Kevyn will call tomorrow ")
+        // A capitalised word mid-sentence is a name and stays, unless it is all but certainly a slip in a proper noun.
+        XCTAssertEqual(s.simulate(typing: "ask Kevyn about it "), "Ask Kevyn about it ")
+        XCTAssertEqual(s.simulate(typing: "we met in Novemeber last year "), "We met in November last year ")
+        XCTAssertEqual(s.simulate(typing: "she studied at Standford for years "), "She studied at Stanford for years ")
         XCTAssertEqual(s.simulate(typing: "oh ahaha "), "Oh ahaha ")
         XCTAssertEqual(s.simulate(typing: "ask anana to call "), "Ask anana to call ")
         XCTAssertEqual(s.simulate(typing: "ask kevyn to call "), "Ask kevyn to call ")

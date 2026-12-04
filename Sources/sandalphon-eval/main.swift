@@ -11,7 +11,12 @@ let engine = try Engine(dataDirectory: dataDir)
 print(String(format: "loaded %d words in %.0f ms", engine.lexicon.count, Date().timeIntervalSince(start) * 1000))
 
 if let i = args.firstIndex(of: "--explain"), i + 1 < args.count {
-    engine.explain(args[i + 1], context: Array(args.dropFirst(i + 2))).forEach { print($0) }
+    let context = Array(args.dropFirst(i + 2))
+    engine.explain(args[i + 1], context: context).forEach { print($0) }
+    if let sure = engine.acceptProbability(typed: args[i + 1], context: context), let e = engine.evidence(typed: args[i + 1], context: context) {
+        print(String(format: "learned decision: %.3f for %@;", sure, e.best), zip(Engine.evidenceNames, e.numbers).map { String(format: "%@ %.2f", $0, $1) }.joined(separator: ", "))
+    }
+    print("changed to:", engine.autocorrection(for: args[i + 1], context: context) ?? "(left as typed)")
     exit(0)
 }
 if let i = args.firstIndex(of: "--unknown"), i + 1 < args.count {
@@ -181,6 +186,10 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
     // --diagnose: for every mistake not fixed, was the word that was meant found by the search at all, and where
     // did it rank? (The words before it are taken as meant, so this is the search at its best.)
     let diagnose = args.contains("--diagnose"), given = args.contains("--as-given")
+    // --write OUT: the lines with what came out as a third column, to compare with another corrector's (--as-given).
+    // Such a file holds text from the typing data: it is never committed.
+    let writing = args.firstIndex(of: "--write").map { $0 + 1 < args.count } ?? false
+    var written = ""
     var why: [String: [String: Int]] = [:], examples: [String: [String: Int]] = [:]
     func miss(_ meant: String, _ was: String, _ before: [String], wrong: Bool) {
         let list = engine.ranked(was, context: before)
@@ -211,7 +220,9 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
         session.suggestionsEnabled = false
         let keys = typedCased.joined(separator: " ") + " "
         keysTyped += keys.count
-        let produced = (given ? String(halves[2]) : session.simulate(typing: keys)).lowercased().split(separator: " ").map(String.init)
+        let made = given ? String(halves[2]) : session.simulate(typing: keys)
+        if writing { written += "\(halves[0])\t\(halves[1])\t\(made.trimmingCharacters(in: .whitespaces))\n" }
+        let produced = made.lowercased().split(separator: " ").map(String.init)
         if produced.count != words.count { uneven += 1 }
         let out = aligned(words, produced)
         let hadSlip = words != typed
@@ -264,6 +275,7 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
         if hadSlip { if right { perfect += 1 } } else if right { cleanKept += 1 }
     }
     let seconds = Date().timeIntervalSince(started)
+    if writing, let k = args.firstIndex(of: "--write") { try? written.write(toFile: args[k + 1], atomically: true, encoding: .utf8) }
     if lines + clean == 0 { fail("no usable lines in \(args[i + 1]) (meant<TAB>typed, the same number of words on both sides)") }
     func show(_ title: String, _ table: [String: [Int]]) {
         print(title)
