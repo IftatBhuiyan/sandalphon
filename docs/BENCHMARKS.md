@@ -104,13 +104,20 @@ the same scorecard. On the development sentences held apart from learning (macOS
 
 | | This engine | macOS, its own correction | macOS, first guess for every word it flags |
 |---|---|---|---|
-| Mistakes that are not words, fixed | 68.5% | 63.6% | 72.5% |
+| Mistakes that are not words, fixed | 70.4% | 63.6% | 72.5% |
 | Mistakes that are real words, fixed | 15.6% | 2.6% | 3.6% |
 | Wrong changes per 1,000 words typed | 0.56 | 3.34 | 5.81 |
 | Correctly typed words damaged | 0.013% | 0.142% | 0.419% |
 
 The last column is not something macOS does by itself: it shows what taking its top suggestion every time would
 cost. This is the public programming interface; the correction built into Apple's own text fields may differ.
+
+A general language model is the other reference point. Qwen2.5 7B Instruct (4-bit, run on the Mac itself, told
+to fix typing mistakes and change nothing else) on 2,000 of the same sentences fixed 82.8% of the mistakes that
+are not words and 43.0% of those that are real words. It also made 15.6 wrong changes per 1,000 words and damaged
+1.2% of correct words, where this engine on those sentences made 0.5 and damaged 0.02%. So a model that reads
+the whole sentence still stays under both targets for fixes, at a cost in wrong changes no one would accept from
+autocorrect.
 
 ## Sentences of your own (`SANDALPHON_HELDOUT`)
 

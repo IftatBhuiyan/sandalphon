@@ -85,6 +85,7 @@ public final class Engine {
     static var lookBackRescue: Float = ProcessInfo.processInfo.environment["SANDALPHON_LB_RESCUE"].flatMap(Float.init) ?? 0.95
     static var lookBackVeto: Float = ProcessInfo.processInfo.environment["SANDALPHON_LB_VETO"].flatMap(Float.init) ?? 0
     static var nameRescue: Float = ProcessInfo.processInfo.environment["SANDALPHON_NAME_RESCUE"].flatMap(Float.init) ?? 0.97
+    static var nameRescueAny: Float = ProcessInfo.processInfo.environment["SANDALPHON_NAME_ANY"].flatMap(Float.init) ?? 0.99
     static var acceptRescue: Float = ProcessInfo.processInfo.environment["SANDALPHON_RESCUE"].flatMap(Float.init) ?? 0.9
     static var acceptVeto: Float = ProcessInfo.processInfo.environment["SANDALPHON_VETO"].flatMap(Float.init) ?? 0.5
     var midSlipsFrom: Int = 5
@@ -389,10 +390,10 @@ public final class Engine {
         if pattern == .capitalized, let prev = ctx.prev, prev != Lexicon.startToken {
             guard let model = acceptModel, user.count(lower) == 0, user.fixes[lower] == nil else { return nil }
             let list = corrections(lower: lower, t: t, ctx: ctx)
-            // (And only to a word that is itself written with a capital: "Hsi" is not "His".)
-            guard let best = list.first, !Engine.neverSubstitute.contains(best.key), !lower.hasPrefix(best.key),
-                  best.display != best.key,
-                  model.probability(evidence(typed: typed, lower: lower, t: t, ctx: ctx, list: list)) >= Engine.nameRescue else { return nil }
+            // (To a word that is itself written with a capital; to any other only when surer still: "Hsi" is not "His".)
+            guard let best = list.first, !Engine.neverSubstitute.contains(best.key), !lower.hasPrefix(best.key) else { return nil }
+            let sure = model.probability(evidence(typed: typed, lower: lower, t: t, ctx: ctx, list: list))
+            guard sure >= (best.display != best.key ? Engine.nameRescue : Engine.nameRescueAny) else { return nil }
             return differing(pattern.apply(to: best.display), from: typed)
         }
         // A change this person has made by hand at least twice ("improt" -> "import") is made for them, written
