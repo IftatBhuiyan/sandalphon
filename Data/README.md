@@ -18,6 +18,9 @@ notices travel with the data.
 | `extra.txt`, `modern.txt` | contractions, days, places, tech terms, brands, chat words | written for this project |
 | `decision.txt`, `lookback.txt` | about 200 small decision trees each: how likely the best correction of a word that is not a word is the word that was meant, and how likely a real word left as typed was meant to be the best other word once the next two words are there, from 17 and 22 numbers the engine already works out (how far the correction is, how common it is, how well it fits the words before, and so on) | learned by `scripts/learn_decision.py` from mistakes real people made in the [136M Keystrokes dataset](https://userinterfaces.aalto.fi/136Mkeystrokes/) (V. Dhakal, A. M. Feit, P. O. Kristensson and A. Oulasvirta, 2018, *Observations on Typing from 136 Million Keystrokes*, CHI), used with the authors' permission. The file holds thresholds and weights only: no word, sentence or keystroke from the dataset |
 | `typed_for.txt` | about 1,700 pairs of real words: the log odds that the second was meant when the first was typed (`form` for `from`), and the log of how often the pair was seen. Read by the look-back decision | learned by `scripts/learn_typed_for.py` from mistakes real people made in the [136M Keystrokes dataset](https://userinterfaces.aalto.fi/136Mkeystrokes/) (V. Dhakal, A. M. Feit, P. O. Kristensson and A. Oulasvirta, 2018, *Observations on Typing from 136 Million Keystrokes*, CHI), used with the authors' permission. The file holds thresholds and weights only: no word, sentence or keystroke from the dataset |
+| `slips.txt` | about 700 pairs of real words where the first was typed for the second five times or more (`an` for `and`, `you` for `your`), with the counts. They are offered to the look-back decision as candidates, which a search by spelling alone would rank too low | learned from mistakes real people made in the [136M Keystrokes dataset](https://userinterfaces.aalto.fi/136Mkeystrokes/) (V. Dhakal, A. M. Feit, P. O. Kristensson and A. Oulasvirta, 2018, *Observations on Typing from 136 Million Keystrokes*, CHI), used with the authors' permission, by `sandalphon-eval --slips` on three tenths of the development sentences. Single word pairs and counts only: no sentence or keystroke from the dataset |
+| `judge.mlpackage`, `judge_vocab.txt` | a small model (14 million weights, 13 MB) that reads the sentence and marks each word that looks typed for another word; the app only, at look-back, on the Mac itself; the web demo does without it and without the three files above and below | [ELECTRA-small discriminator](https://huggingface.co/google/electra-small-discriminator) (K. Clark, M.-T. Luong, Q. V. Le and C. D. Manning, 2020, *ELECTRA: Pre-training Text Encoders as Discriminators Rather Than Generators*, ICLR; Google Research, [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0), a copy is in `judge-LICENSE.txt`), with its word-piece list. Changes made: fine-tuned by `scripts/train_sentence_judge.py` on 3.1 million public sentences with real-word slips planted in them, converted to Core ML, weights stored in 8 bits. The sentences are from [Tatoeba](https://tatoeba.org) ([CC BY 2.0 FR](https://creativecommons.org/licenses/by/2.0/fr/)) and [WikiText-103](https://blog.salesforceairesearch.com/the-wikitext-long-term-dependency-language-modeling-dataset/) (Wikipedia text, by Wikipedia contributors, CC BY-SA); which words to plant follows how often each slip was seen in the 136M Keystrokes dataset (credit above). No sentence from any of them is in the file |
+| `lookback_slips.txt`, `lookback_sentence.txt` | the look-back decision twice more, for the app, where the sentence model is: first with the candidates from `slips.txt` among its cases (24 numbers; it decides which cases are worth showing to the sentence model), then with the sentence model's three numbers added (27), which decides | learned by `scripts/learn_decision.py` as above |
 | `misspellings.txt`, `phrases.txt` | well-known misspellings and two-word grammar slips | written for this project |
 | `typing_costs.txt` | how likely each typing slip is (one letter for another, a letter left out, two swapped), as costs indexed by letter | learned by `scripts/learn_error_costs.py` from the [136M Keystrokes dataset](https://userinterfaces.aalto.fi/136Mkeystrokes/) (V. Dhakal, A. M. Feit, P. O. Kristensson and A. Oulasvirta, 2018, *Observations on Typing from 136 Million Keystrokes*, Proceedings of the 2018 CHI Conference on Human Factors in Computing Systems, ACM). Aggregate statistics only, used with the authors' permission; no sentences, keystrokes or participant data are included. How to regenerate it: [docs/BENCHMARKS.md](../docs/BENCHMARKS.md) |
 
@@ -48,6 +51,23 @@ failed chunk stops the build with an error instead of producing smaller counts. 
 dumps, so use a current date in place of `20261129`; the counts will differ slightly. The thresholds are chosen
 so that `conv2.bin` and `conv3.bin` together stay under 22.8 MB (the app's download and the browser demo must
 not grow), and the last step keeps counts on the scale the engine's thresholds were tuned on.
+
+## Rebuilding the sentence model
+
+```sh
+W=~/judge-work                                          # a few GB, outside the repository; delete it afterwards
+scripts/train_sentence_judge.py noise TYPING.tsv $W     # which real words are typed for which (learning side only)
+scripts/train_sentence_judge.py data $W $W/train.tsv 4000000 tatoeba.tsv wiki.txt
+scripts/train_sentence_judge.py train $W $W/train.tsv $W/model 16000   # about two hours on an M1 Pro
+scripts/train_sentence_judge.py convert $W/model Data   # judge.mlpackage (13 MB) and judge_vocab.txt
+```
+
+`TYPING.tsv` is the development file of real typing (not in the repository). Afterwards the three look-back
+tables that go with the model are learned again, each from sentences the one before it did not see:
+`sandalphon-eval Data --slips` on sentence tenths 0 to 2 writes `slips.txt`; `--lookback-evidence ... --with-words
+--judge Data` on tenths 3 to 5 writes the cases; `scripts/learn_typed_for.py` adds the pair numbers cross-fitted;
+`scripts/learn_decision.py --repeats 0` learns `lookback_sentence.txt` from all 27 numbers and
+`lookback_slips.txt` from the first 24. Thresholds are then chosen on tenths 6 to 9.
 
 ## Rebuilding the word list
 

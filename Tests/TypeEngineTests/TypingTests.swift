@@ -1,3 +1,4 @@
+import SentenceJudge
 import XCTest
 @testable import TypeEngine
 
@@ -792,6 +793,23 @@ final class TypingTests: XCTestCase {
         XCTAssertEqual(s.simulate(typing: "she bought tow tickets already "), "She bought two tickets already ")
         // A capital in the middle of a sentence is a name, whatever else it spells.
         XCTAssertEqual(session().simulate(typing: "yesterday i Mike the show now "), "Yesterday I Mike the show now ")
+    }
+
+    func testSentenceModelSettlesAGrammarSlip() throws {
+        // "you" for "your" is a word and its own longer form: without something that reads the sentence it is
+        // left alone, with it the word is changed once the next two words are there.
+        XCTAssertEqual(session().simulate(typing: "thank you for you help with this "), "Thank you for you help with this ")
+        let reader = try XCTUnwrap(CoreMLReader(directory: Self.dataDir))
+        let doubtful = try XCTUnwrap(reader.doubt(words: ["thank", "you", "for", "you", "help", "with"], at: 3))
+        let fine = try XCTUnwrap(reader.doubt(words: ["thank", "you", "for", "your", "help", "with"], at: 3))
+        XCTAssertGreaterThan(doubtful, fine)
+        let engine = try Engine(lexicon: Self.shared.lexicon, dataDirectory: Self.dataDir)
+        engine.reader = reader
+        let s = TypingSession(engine: engine)
+        XCTAssertEqual(s.simulate(typing: "thank you for you help with this "), "Thank you for your help with this ")
+        // A sentence that is right as typed stays as typed.
+        XCTAssertEqual(TypingSession(engine: engine).simulate(typing: "he asked me to send the report to you today "),
+                       "He asked me to send the report to you today ")
     }
 
     func testDecisionTableIsChecked() throws {

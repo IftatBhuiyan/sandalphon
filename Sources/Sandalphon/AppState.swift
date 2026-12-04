@@ -2,6 +2,7 @@ import AppKit
 import ApplicationServices
 import ServiceManagement
 import Sparkle
+import SentenceJudge
 import TypeEngine
 
 enum Pane: String, CaseIterable, Identifiable {
@@ -127,6 +128,9 @@ final class AppState: ObservableObject {
                 NSLog("Sandalphon: could not load language data")
                 return
             }
+            // The reader of sentences, if this build carries it: on this Mac only, consulted at look-back.
+            engine.reader = CoreMLReader(directory: dir)
+            _ = engine.reader?.doubt(words: ["hello", "there"], at: 0) // the first reading is slow: have it over with
             NSFullUserName().split(separator: " ").forEach { engine.addName(String($0)) }
             DispatchQueue.main.async {
                 self.controller.install(engine: engine, userModelURL: url)

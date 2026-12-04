@@ -39,7 +39,10 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/Data" "$APP/Contents/Fra
 cp "$BIN" "$APP/Contents/MacOS/Sandalphon"
 cp Data/unigrams.txt Data/bigrams.txt Data/wordlist.txt Data/extra.txt Data/modern.txt Data/display.txt Data/misspellings.txt Data/misspellings_wikipedia.txt \
    Data/phrases.txt Data/typing_costs.txt Data/conv_vocab.txt Data/conv2.bin Data/conv3.bin Data/decision.txt Data/lookback.txt Data/typed_for.txt \
+   Data/slips.txt Data/lookback_slips.txt Data/lookback_sentence.txt Data/judge_vocab.txt Data/judge-LICENSE.txt \
    Data/README.md "$APP/Contents/Resources/Data/"   # the data's sources and licences (CC BY-SA 4.0 notice, SCOWL notice)
+# The reader of sentences (Core ML), compiled for the app.
+xcrun coremlcompiler compile Data/judge.mlpackage "$APP/Contents/Resources/Data/" >/dev/null
 # App icon. The layered paper icon (light and dark) is compiled from the Icon Composer file when the toolchain
 # can do it (Xcode 26 or later); otherwise the flat icon is used.
 cp Resources/Sandalphon.icns "$APP/Contents/Resources/Sandalphon.icns"

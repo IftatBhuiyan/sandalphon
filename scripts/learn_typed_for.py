@@ -47,13 +47,12 @@ for pair in sorted(p for p, n in tot.items() if n >= LEAST):
 open(sys.argv[2], "w").write("\n".join(out) + "\n")
 
 fold = lambda r: (int(r[0]) % 10) // 2 % 3
-with open(sys.argv[3], "w") as f:
+others = [table([r for r in rows if fold(r) != k])[0] for k in range(3)]
+with open(sys.argv[3], "w") as f:  # in the order the cases came, so other numbers can be set beside them
     f.write("\t".join(head[:-4]) + "\n")
-    for k in range(3):
-        others, _, _ = table([r for r in rows if fold(r) != k])
-        for r in rows:
-            if fold(r) != k: continue
-            r[odds_at], r[seen_at] = ("%.4f" % v for v in others((r[-2], r[-1])))
-            r[back_at], r[back_seen_at] = ("%.4f" % v for v in others((r[-1], r[-2])))
-            f.write("\t".join(r[:-4]) + "\n")
+    for r in rows:
+        look = others[fold(r)]
+        r[odds_at], r[seen_at] = ("%.4f" % v for v in look((r[-2], r[-1])))
+        r[back_at], r[back_seen_at] = ("%.4f" % v for v in look((r[-1], r[-2])))
+        f.write("\t".join(r[:-4]) + "\n")
 print(f"{len(out) - 4} pairs of words from {len(rows)} cases")

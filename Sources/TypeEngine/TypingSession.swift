@@ -733,6 +733,15 @@ public final class TypingSession {
                         shared: zip(span.text, pending.text).prefix { $0 == $1 }.count)
     }
 
+    /// The words of the sentence that stand before `start`, as they are in the field, for the reader of sentences.
+    private func sentence(before start: Int, in chars: [Character]) -> [String] {
+        var from = min(start, chars.count)
+        while from > 0, start - from < 300, !".!?\n".contains(chars[from - 1]) { from -= 1 }
+        let edges = CharacterSet.punctuationCharacters.subtracting(CharacterSet(charactersIn: "'"))
+        return String(chars[from..<min(start, chars.count)]).split(whereSeparator: \.isWhitespace)
+            .map { $0.trimmingCharacters(in: edges) }.filter { !$0.isEmpty }
+    }
+
     /// Re-examines the last few finished words in the light of what followed them.
     private func planRetro() {
         guard retroEnabled, autocorrectEnabled, retroPending == nil, spans.count >= 2 else { return }
@@ -754,7 +763,8 @@ public final class TypingSession {
             let right = following(i)
             guard span.looks < right.count, !right.isEmpty, doc.count - (span.start + span.text.count) <= 60 else { continue }
             spans[i].looks = right.count
-            if let better = engine.reconsider(typed: span.typed, current: span.text, left: span.left, right: right),
+            if let better = engine.reconsider(typed: span.typed, current: span.text, left: span.left, right: right,
+                                              before: engine.reader == nil ? nil : sentence(before: span.start, in: chars)),
                better != span.text {
                 retroPending = (i, better)
                 retroConfirmed = false

@@ -49,6 +49,12 @@ private func env(_ name: String) -> Float? { ProcessInfo.processInfo.environment
 
 /// Spelling correction, word completion and next-word prediction.
 /// Not thread-safe: call from one queue.
+/// Something that reads a sentence and says, for one word of it, how much that word looks typed in place of
+/// another: a number above 0 for "probably", below for "probably not", or nil when it cannot say.
+public protocol SentenceReader: AnyObject {
+    func doubt(words: [String], at index: Int) -> Float?
+}
+
 public final class Engine {
     public let lexicon: Lexicon
     public let user: UserModel
@@ -82,14 +88,32 @@ public final class Engine {
     var midSlips: Float = env("SANDALPHON_MID_SLIPS") ?? 1.2
     var acceptModel: AcceptModel?
     var lookBackModel: AcceptModel?
+    /// The look-back decision that also has the sentence reader's opinion (`lookback_sentence.txt`), used when
+    /// there is a reader.
+    var sentenceModel: AcceptModel?
+    /// The plain decision again, learned with the candidates from `slips.txt` among its cases. It is used only
+    /// beside the reader of sentences: without a reader those candidates are not offered at all, and look-back
+    /// decides exactly as `lookback.txt` always has.
+    var slipModel: AcceptModel?
+    /// Reads the sentence around a word, where the platform has one (Core ML on the Mac).
+    public var reader: SentenceReader?
     /// For a real word and another it may have been meant as: the log odds that it was, and the log of how often
     /// the pair was seen (`Data/typed_for.txt`). Pairs not listed take `typedForBase` and 0.
     var typedFor: [UInt64: (odds: Float, seen: Float)] = [:]
     var typedForBase: Float = -4
+    /// Real words that real typing shows are typed in place of others ("the" for "that"), however far apart on
+    /// the keyboard: for a typed word, the words it has stood for, with the log odds and the log of the count
+    /// (`Data/slips.txt`). Look-back considers these beside the words a slip of the keys could explain.
+    var slips: [Int32: [(meant: Int32, odds: Float, seen: Float)]] = [:]
     static var lookBackRescue: Float = ProcessInfo.processInfo.environment["SANDALPHON_LB_RESCUE"].flatMap(Float.init) ?? 0.85
     static var lookBackVeto: Float = ProcessInfo.processInfo.environment["SANDALPHON_LB_VETO"].flatMap(Float.init) ?? 0
     static var nameRescue: Float = ProcessInfo.processInfo.environment["SANDALPHON_NAME_RESCUE"].flatMap(Float.init) ?? 0.97
     static var nameRescueAny: Float = ProcessInfo.processInfo.environment["SANDALPHON_NAME_ANY"].flatMap(Float.init) ?? 0.99
+    static var sentenceRescue: Float = ProcessInfo.processInfo.environment["SANDALPHON_SENTENCE_RESCUE"].flatMap(Float.init) ?? 0.94
+    /// Below this in the plain look-back decision, the reader of sentences is not asked at all: it costs a few
+    /// milliseconds, and it would not carry such a case over the line.
+    static var sentenceFloor: Float = ProcessInfo.processInfo.environment["SANDALPHON_SENTENCE_FLOOR"].flatMap(Float.init) ?? 0.3
+    static let slipCost: Float = 1.5
     static var acceptRescue: Float = ProcessInfo.processInfo.environment["SANDALPHON_RESCUE"].flatMap(Float.init) ?? 0.9
     static var acceptVeto: Float = ProcessInfo.processInfo.environment["SANDALPHON_VETO"].flatMap(Float.init) ?? 0.5
     var midSlipsFrom: Int = 5
@@ -147,6 +171,8 @@ public final class Engine {
         if ProcessInfo.processInfo.environment["SANDALPHON_NO_ACCEPT"] == nil {
             acceptModel = AcceptModel(url: dataDirectory.appendingPathComponent("decision.txt"))
             lookBackModel = AcceptModel(url: dataDirectory.appendingPathComponent("lookback.txt"))
+            sentenceModel = AcceptModel(url: dataDirectory.appendingPathComponent("lookback_sentence.txt"))
+            slipModel = AcceptModel(url: dataDirectory.appendingPathComponent("lookback_slips.txt"))
         }
         // How often one real word is typed for another ("form" for "from"), learned from real typing.
         if let text = try? String(contentsOf: dataDirectory.appendingPathComponent("typed_for.txt"), encoding: .utf8) {
@@ -156,6 +182,14 @@ public final class Engine {
                 guard p.count == 4, let a = lexicon.index[String(p[0])], let b = lexicon.index[String(p[1])],
                       let odds = Float(p[2]), let seen = Float(p[3]), odds.isFinite, seen.isFinite else { continue }
                 typedFor[Lexicon.key(a, b)] = (odds, seen)
+            }
+        }
+        if let text = try? String(contentsOf: dataDirectory.appendingPathComponent("slips.txt"), encoding: .utf8) {
+            for line in text.split(whereSeparator: \.isNewline) where !line.hasPrefix("#") {
+                let p = line.split(separator: " ")
+                guard p.count == 4, let a = lexicon.index[String(p[0])], let b = lexicon.index[String(p[1])],
+                      let n = Float(p[2]), let total = Float(p[3]), n.isFinite, total.isFinite, n > 0, total >= n else { continue }
+                slips[a, default: []].append((b, log((n + 1) / (total + 100)), log(1 + n)))
             }
         }
         if let v = ProcessInfo.processInfo.environment["SANDALPHON_ALPHA"].flatMap(Float.init) { alpha = v }
@@ -929,17 +963,27 @@ public final class Engine {
         return CasePattern(current).apply(to: lexicon.displayForm(best.word))
     }
 
-    public func reconsider(typed: String, current: String, left: [String], right: [String]) -> String? {
+    /// `before` is the sentence up to the word, as it stands in the field, for the reader of sentences.
+    public func reconsider(typed: String, current: String, left: [String], right: [String], before: [String]? = nil) -> String? {
         var numbers: [Float]?, top: String?
         let ruled = lookBack(typed: typed, current: current, left: left, right: right, numbers: &numbers, top: &top)
         // What was learned from real typing has a say here too, for a real word left as typed ("form" for "from").
-        guard let model = lookBackModel, let numbers, let top else { return ruled }
-        let sure = model.probability(numbers)
+        guard let model = (reader != nil ? slipModel : nil) ?? lookBackModel, let numbers, let top else { return ruled }
+        // (The older table knows fewer numbers: the ones it was learned with come first.)
+        var sure = model.probability(Array(numbers.prefix(model.features))), limit = Engine.lookBackRescue
+        var read = false
+        // With a reader of sentences, the decision that was learned with its opinion takes over.
+        if let table = sentenceModel, ruled == nil, sure >= Engine.sentenceFloor, let before, let seen = doubts(typed: typed, other: top, before: before, right: right) {
+            sure = table.probability(numbers + seen)
+            limit = Engine.sentenceRescue
+            read = true
+        }
         if let fix = ruled { return fix.lowercased() == top.lowercased() && sure < Engine.lookBackVeto ? nil : fix }
         // Not for a word and its own longer or shorter form ("reconfigure", "reconfigured"): which of those is
-        // meant is grammar, and the words around say too little about it.
+        // meant is grammar, and the words around say too little about it. The reader of sentences does know
+        // grammar ("you" for "your", "question" for "questions"), so with its opinion this is allowed.
         let a = normalize(typed), b = top.lowercased()
-        if a.hasPrefix(b) || b.hasPrefix(a) { return nil }
+        if !read, a.hasPrefix(b) || b.hasPrefix(a) { return nil }
         // Nor for a name ("jim" is not "him", "brian" is not "brain"): the words around a name say little about it.
         if let ai = lexicon.index[a], lexicon.autoCap.contains(ai) || lexicon.displayForm(ai) != a { return nil }
         // The same for two endings of one longer word ("assures", "assured"; "resend", "resent").
@@ -950,20 +994,33 @@ public final class Engine {
         if CasePattern(typed) == .capitalized, let before = left.last, before != Lexicon.startToken { return nil }
         // (Whether they have typed the word before says nothing here: it is a real word, and it has just been
         // counted. A change they undid is remembered, and is not made again.)
-        return sure >= Engine.lookBackRescue && !user.keep.contains(a) ? top : nil
+        return sure >= limit && !user.keep.contains(a) ? top : nil
+    }
+
+    /// What the reader of sentences makes of the word as typed and of the other word in its place, with the two
+    /// words that follow: how much each looks typed for something else, and the difference.
+    func doubts(typed: String, other: String, before: [String], right: [String]) -> [Float]? {
+        guard let reader else { return nil }
+        let lead = Array(before.suffix(40))
+        var words = lead + [typed] + right.prefix(2)
+        guard let mine = reader.doubt(words: words, at: lead.count) else { return nil }
+        words[lead.count] = other
+        guard let theirs = reader.doubt(words: words, at: lead.count) else { return nil }
+        return [mine, theirs, mine - theirs]
     }
 
     /// The names of the numbers `lookBackEvidence` returns, in order.
     public static let lookBackNames = ["cost", "fitGain", "leftGain", "rightGain", "common", "typedCommon", "length", "swap",
                                        "sameLength", "firstLetter", "leftPair", "rightPair", "typedLeftPair", "typedRightPair",
-                                       "lead", "twoAfter", "sentenceStart", "capital", "typedFor", "typedForSeen", "otherWay", "otherWaySeen"]
+                                       "lead", "twoAfter", "sentenceStart", "capital", "typedFor", "typedForSeen", "otherWay", "otherWaySeen", "slip", "slipSeen"]
 
     /// For learning the look-back decision: the best other word for a real word left as typed, what is known
     /// about it as numbers, and what the rules alone do.
-    public func lookBackEvidence(typed: String, left: [String], right: [String]) -> (best: String, numbers: [Float], ruled: String?)? {
+    public func lookBackEvidence(typed: String, left: [String], right: [String], before: [String]? = nil) -> (best: String, numbers: [Float], ruled: String?)? {
         var numbers: [Float]?, top: String?
         let ruled = lookBack(typed: typed, current: typed, left: left, right: right, numbers: &numbers, top: &top)
         guard let numbers, let top else { return nil }
+        if let before, reader != nil { return (top.lowercased(), numbers + (doubts(typed: typed, other: top, before: before, right: right) ?? [0, 0, 0]), ruled) }
         return (top.lowercased(), numbers, ruled)
     }
 
@@ -1005,6 +1062,12 @@ public final class Engine {
         for m in fuzzy(t, maxCost: reach, prefixMode: false) {
             costs[m.word] = min(costs[m.word] ?? .infinity, m.cost)
         }
+        // Words this one is known to be typed for, even when no slip of the keys explains it ("the" for "that").
+        if typedKnown, lowerCurrent == lowerTyped, let ti = lexicon.index[lowerTyped] {
+            if reader != nil, slipModel != nil {
+                for other in slips[ti] ?? [] where costs[other.meant] == nil { costs[other.meant] = Engine.slipCost }
+            }
+        }
         let currentIndex = lexicon.index[lowerCurrent]
         let currentCost: Float = lowerCurrent == lowerTyped ? 0 : (currentIndex.flatMap { costs[$0] } ?? 1)
         let currentScore = gamma * fit(lowerCurrent, currentIndex) - alpha * currentCost
@@ -1035,6 +1098,7 @@ public final class Engine {
                 ctx.prev == Lexicon.startToken || ctx.prev == nil ? 1 : 0, CasePattern(typed) == .capitalized ? 1 : 0,
                 typedFor[Lexicon.key(ti, best.word)]?.odds ?? typedForBase, typedFor[Lexicon.key(ti, best.word)]?.seen ?? 0,
                 typedFor[Lexicon.key(best.word, ti)]?.odds ?? typedForBase, typedFor[Lexicon.key(best.word, ti)]?.seen ?? 0,
+                slips[ti]?.first { $0.meant == best.word }?.odds ?? -12, slips[ti]?.first { $0.meant == best.word }?.seen ?? 0,
             ]
             top = CasePattern(current).apply(to: lexicon.displayForm(best.word))
         }

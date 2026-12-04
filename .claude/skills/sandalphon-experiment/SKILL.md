@@ -57,3 +57,15 @@ five times `bench-dev.tsv`). It helped the non-word decision (`decision.txt`: +0
 come down to 0.9). It did not help the look-back decision: no gain, and it began changing two very common words
 in unseen sentences that the data repeats a hundred times. Check `most often damaged` with `--verbose` after any
 retraining: a single repeated sentence can hide behind an average.
+
+## The sentence model (app only)
+`Data/judge.mlpackage` reads the sentence and says how much a word looks typed for another; look-back asks it
+only when the plain decision already gives the change 0.3 or more, and `lookback_sentence.txt` decides at 0.94.
+- Measure with `--judge Data` on every `--real` run, or you are measuring the web demo's engine, not the app's.
+  Runs take about ten times longer; start several thresholds in parallel, never build meanwhile.
+- Slip candidates (`slips.txt`) are offered only where the model is. Without it they made look-back change
+  `shop` to `ship` and `sis` to `is` in the tests for no gain on the scorecard.
+- A threshold sweep without the floor showed cliffs (`an` to `and` x97 at 0.87): one repeated sentence. The floor
+  removed them. Floor 0.5 with threshold 0.85 gave 22.9% at 0.59 wrong changes: more fixes, but over the gate.
+- A larger model (ELECTRA-base) found about 40% more of these offline than the small one. Distilling it into the
+  small one is the next lever; the recipe to retrain is in `Data/README.md`.

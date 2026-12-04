@@ -1,5 +1,6 @@
 import Foundation
 import TypeEngine
+import SentenceJudge
 
 // Offline quality check for the engine: false positives on real words, recall on typos, and speed.
 // Usage: sandalphon-eval [dataDir] [--type "some text"]
@@ -8,6 +9,10 @@ let args = CommandLine.arguments
 let dataDir = URL(fileURLWithPath: args.count > 1 && !args[1].hasPrefix("--") ? args[1] : "Data")
 let start = Date()
 let engine = try Engine(dataDirectory: dataDir)
+// --judge DIR: with the small language model that reads the sentence at look-back (judge.mlmodelc, judge_vocab.txt).
+let judge: CoreMLReader? = args.firstIndex(of: "--judge").flatMap { $0 + 1 < args.count ? CoreMLReader(directory: URL(fileURLWithPath: args[$0 + 1])) : nil }
+if args.contains("--judge"), judge == nil { FileHandle.standardError.write(Data("--judge needs a folder with judge.mlmodelc and judge_vocab.txt\n".utf8)); exit(1) }
+engine.reader = judge
 print(String(format: "loaded %d words in %.0f ms", engine.lexicon.count, Date().timeIntervalSince(start) * 1000))
 
 if let i = args.firstIndex(of: "--explain"), i + 1 < args.count {
@@ -67,6 +72,32 @@ func aligned(_ meant: [String], _ out: [String]) -> [String?] {
     return result
 }
 
+if let i = args.firstIndex(of: "--slips"), i + 2 < args.count {
+    // Which real words are typed for which, counted over a file of real typing: `--slips FILE OUT [--tenths 0,1,2]`
+    // writes "typed meant count times-typed" for pairs seen five times or more. With --tenths only sentences
+    // whose number ends in one of those digits are counted, so the decision can be learned from the others.
+    guard let text = try? String(contentsOfFile: args[i + 1], encoding: .utf8) else { exit(1) }
+    let tenths = args.firstIndex(of: "--tenths").flatMap { $0 + 1 < args.count ? Set(args[$0 + 1].split(separator: ",").compactMap { UInt64($0) }) : nil }
+    var pairs: [String: Int] = [:], total: [String: Int] = [:]
+    for line in text.split(whereSeparator: \.isNewline) {
+        let halves = line.split(separator: "\t")
+        guard halves.count == 2 else { continue }
+        let id = halves[0].lowercased().utf8.reduce(UInt64(5381)) { ($0 &* 33) ^ UInt64($1) } % 1000
+        if let tenths, !tenths.contains(id % 10) { continue }
+        let meant = halves[0].lowercased().split(separator: " ").map(String.init), typed = halves[1].lowercased().split(separator: " ").map(String.init)
+        guard meant.count == typed.count else { continue }
+        for (m, t) in zip(meant, typed) where engine.lexicon.contains(t) {
+            total[t, default: 0] += 1
+            if m != t, engine.lexicon.contains(m) { pairs[t + " " + m, default: 0] += 1 }
+        }
+    }
+    var out = "# Learned from real typing (136M Keystrokes dataset, Dhakal et al., CHI 2018, with the authors' permission):\n# a real word that was typed, the real word that was meant, how often that happened, and how often the first\n# word was typed in all. Pairs seen five times or more. Made by sandalphon-eval --slips; read by Engine.swift.\n"
+    for (pair, n) in pairs.sorted(by: { $0.key < $1.key }) where n >= 5 {
+        out += "\(pair) \(n) \(total[String(pair.split(separator: " ")[0])] ?? n)\n"
+    }
+    try? out.write(toFile: args[i + 2], atomically: true, encoding: .utf8)
+    exit(0)
+}
 if let i = args.firstIndex(of: "--lookback-evidence"), i + 2 < args.count {
     // The same for look-back: one line per real word left as typed that has another word near it, with what the
     // engine knows once the next two words are there. `--lookback-evidence FILE OUT`.
@@ -74,7 +105,7 @@ if let i = args.firstIndex(of: "--lookback-evidence"), i + 2 < args.count {
     // With --with-words each line also ends with the line number, the position and the two words, for experiments
     // that score the sentence another way. Such a file holds text from the typing data: it is never committed.
     let withWords = args.contains("--with-words")
-    var out = "sentence\tright\tmistake\tapplied\t" + Engine.lookBackNames.joined(separator: "\t") + (withWords ? "\tline\tposition\ttyped\tbest" : "") + "\n"
+    var out = "sentence\tright\tmistake\tapplied\t" + (Engine.lookBackNames + (judge == nil ? [] : ["doubt", "doubtOther", "doubtGap"])).joined(separator: "\t") + (withWords ? "\tline\tposition\ttyped\tbest" : "") + "\n"
     var lineNumber = -1
     for line in text.split(whereSeparator: \.isNewline) {
         lineNumber += 1
@@ -86,7 +117,7 @@ if let i = args.firstIndex(of: "--lookback-evidence"), i + 2 < args.count {
         for k in typed.indices where k + 1 < typed.count && engine.isKnown(typed[k].lowercased()) {
             let before = k == 0 ? ["<s>"] : meant[..<k].suffix(3).map { $0.lowercased() }
             let after = typed[(k + 1)...].prefix(2).map { $0.lowercased().trimmingCharacters(in: .punctuationCharacters) }
-            guard let e = engine.lookBackEvidence(typed: typed[k], left: Array(before), right: Array(after)) else { continue }
+            guard let e = engine.lookBackEvidence(typed: typed[k], left: Array(before), right: Array(after), before: Array(typed[..<k])) else { continue }
             let right = e.best == meant[k].lowercased() ? 1 : 0, mistake = meant[k].lowercased() != typed[k].lowercased() ? 1 : 0
             let applied = e.ruled.map { $0.lowercased() == e.best ? 1 : 2 } ?? 0
             out += "\(id)\t\(right)\t\(mistake)\t\(applied)\t" + e.numbers.map { String(format: "%.4f", $0) }.joined(separator: "\t")
@@ -131,7 +162,7 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
     func fail(_ why: String) -> Never { FileHandle.standardError.write(Data((why + "\n").utf8)); exit(1) }
     guard let text = try? String(contentsOfFile: args[i + 1], encoding: .utf8) else { fail("cannot read \(args[i + 1])") }
     // An option spelled wrong must not pass for one left out ("--as-gvien" would score this engine instead).
-    let options: Set<String> = ["--real", "--verbose", "--diagnose", "--limit", "--mistakes-per-1000", "--correct-words-beside-a-mistake", "--as-given", "--write"]
+    let options: Set<String> = ["--real", "--verbose", "--diagnose", "--limit", "--mistakes-per-1000", "--correct-words-beside-a-mistake", "--as-given", "--write", "--judge"]
     if let odd = args.first(where: { $0.hasPrefix("--") && !options.contains($0) }) { fail("unknown option \(odd)") }
     /// The number after an option, if it is there and within `range`.
     func number(_ name: String, _ range: ClosedRange<Double>, default d: Double) -> Double {
@@ -147,6 +178,7 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
         limit = n
     }
     let shared = try Engine(lexicon: engine.lexicon, dataDirectory: dataDir)
+    shared.reader = judge
     /// What kind of mistake turned `a` (meant) into `b` (typed).
     func kind(_ a: String, _ b: String) -> String {
         let x = Array(a), y = Array(b)
