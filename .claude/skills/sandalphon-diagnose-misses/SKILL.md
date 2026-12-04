@@ -29,3 +29,21 @@ After the usual tables comes `mistakes not fixed, by why:`. The first group, `al
 
 ## Report
 One table for `all`, then the three largest groups by kind. For each of the top five lines give the share and one or two example word pairs from `--verbose` (word pairs only, never a sentence from the data). End with the single biggest opportunity in one sentence. Do not propose a rule from one example.
+
+## Compare with another corrector
+The reasons above only see this engine. A second corrector shows what it never tries.
+```
+.build/release/sandalphon-eval Data --real FILE --write ours.tsv        # meant, typed, what came out
+swiftc -O scripts/apple-baseline.swift -o apple-baseline && ./apple-baseline correction < FILE > apple.tsv
+.build/release/sandalphon-eval Data --real apple.tsv --as-given         # the same scorecard for the other corrector
+```
+Then list, word by word, the mistakes the other one fixes and this one leaves, and group them before reading any
+(typed with a capital, punctuation key inside, British spelling, length). That is how the two largest gaps of
+December 2026 were found: capitalised words were never corrected mid-sentence, and a comma hit for the apostrophe.
+`--explain WORD context…` then shows the learned decision's probability, its evidence and what the engine does.
+
+Things that look like misses and are not:
+- 6.7% of non-word mistakes are the right word with a stray punctuation key beside it (`up/` where the full stop
+  was missed; the data strips the full stop from what was meant). The scorecard prints the share.
+- British spellings count as mistakes because the sentences were American.
+- A word is often fixed in one context and left in another: explain it with the words that came before it.

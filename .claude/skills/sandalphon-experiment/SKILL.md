@@ -50,3 +50,10 @@ On sentences held apart from learning, about 47% of mistakes are left. Roughly: 
 - The numbers a model predicts offline (evidence file, Python) are larger than what the whole typing session then shows, because look-back already catches some of the same cases. Only the `--real` run counts.
 - A threshold just above a cliff (one repeated name in the data) looks free; step it back from the edge.
 - Rule tweaks move the summary by tenths of a point. If the diagnosis shows the right word is already ranked first, the decision is the lever, not the search.
+
+## More typing to learn from
+`scripts/learning_file.py` takes every development sentence on the learning side (about 120,000 with a mistake,
+five times `bench-dev.tsv`). It helped the non-word decision (`decision.txt`: +0.6 points, and the threshold could
+come down to 0.9). It did not help the look-back decision: no gain, and it began changing two very common words
+in unseen sentences that the data repeats a hundred times. Check `most often damaged` with `--verbose` after any
+retraining: a single repeated sentence can hide behind an average.
