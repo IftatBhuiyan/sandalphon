@@ -84,7 +84,7 @@ public final class Engine {
     var lookBackModel: AcceptModel?
     static var lookBackRescue: Float = ProcessInfo.processInfo.environment["SANDALPHON_LB_RESCUE"].flatMap(Float.init) ?? 0.95
     static var lookBackVeto: Float = ProcessInfo.processInfo.environment["SANDALPHON_LB_VETO"].flatMap(Float.init) ?? 0
-    static var acceptRescue: Float = ProcessInfo.processInfo.environment["SANDALPHON_RESCUE"].flatMap(Float.init) ?? 0.95
+    static var acceptRescue: Float = ProcessInfo.processInfo.environment["SANDALPHON_RESCUE"].flatMap(Float.init) ?? 0.9
     static var acceptVeto: Float = ProcessInfo.processInfo.environment["SANDALPHON_VETO"].flatMap(Float.init) ?? 0.5
     var midSlipsFrom: Int = 5
     var midSlipsMargin: Float = 2

@@ -180,7 +180,7 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
     var severalLeft: [String] = []
     // --diagnose: for every mistake not fixed, was the word that was meant found by the search at all, and where
     // did it rank? (The words before it are taken as meant, so this is the search at its best.)
-    let diagnose = args.contains("--diagnose")
+    let diagnose = args.contains("--diagnose"), given = args.contains("--as-given")
     var why: [String: [String: Int]] = [:], examples: [String: [String: Int]] = [:]
     func miss(_ meant: String, _ was: String, _ before: [String], wrong: Bool) {
         let list = engine.ranked(was, context: before)
@@ -198,7 +198,9 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
     var keysTyped = 0
     for line in text.split(whereSeparator: \.isNewline).prefix(limit) {
         let halves = line.split(separator: "\t")
-        guard halves.count == 2 else { continue }
+        // --as-given: a third column holds what another corrector made of the line (scripts/apple-baseline.swift),
+        // and is scored in place of this engine's own output.
+        guard halves.count == (given ? 3 : 2) else { continue }
         // Capitals are typed as they were, and compared without case.
         let words = halves[0].lowercased().split(separator: " ").map(String.init)
         let typedCased = halves[1].split(separator: " ").map(String.init), typed = typedCased.map { $0.lowercased() }
@@ -209,7 +211,7 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
         session.suggestionsEnabled = false
         let keys = typedCased.joined(separator: " ") + " "
         keysTyped += keys.count
-        let produced = session.simulate(typing: keys).lowercased().split(separator: " ").map(String.init)
+        let produced = (given ? String(halves[2]) : session.simulate(typing: keys)).lowercased().split(separator: " ").map(String.init)
         if produced.count != words.count { uneven += 1 }
         let out = aligned(words, produced)
         let hadSlip = words != typed

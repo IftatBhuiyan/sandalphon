@@ -7,6 +7,11 @@
 REAL_TYPING.tsv is a development file made by scripts/prepare_real_typing.py (never the test file). Sentences
 are split by a hash of their text: six tenths are learned from, the rest are for choosing thresholds and for
 checking, with `sandalphon-eval --real` on those lines only, that the result holds on sentences it never saw.
+
+decision.txt is learned from every development sentence on the learning side (scripts/learning_file.py, about
+120,000 typed with a mistake): five times what bench-dev.tsv holds, which fixed 0.6 points more and let the
+threshold come down. lookback.txt is learned from bench-dev.tsv alone: with the larger file it gained nothing
+and began changing two very common words in sentences it had not seen.
 The output holds tree thresholds and leaf values and nothing from the typing data itself.
 """
 import sys

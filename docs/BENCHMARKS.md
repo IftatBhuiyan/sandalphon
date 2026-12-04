@@ -96,6 +96,22 @@ What is known about the targets so far:
 - **Damage.** Most of it on this data is a dozen names and informal words that the sentence pool repeats
   thousands of times (`zou`, `swayne`, `yall`, `oughta`, `milly`). The number is honest, but it moves in steps.
 
+### Compared with the spelling checker that comes with macOS
+
+`scripts/apple-baseline.swift` passes the same sentences through `NSSpellChecker`, word by word as each would be
+checked when the space after it is typed, and `sandalphon-eval --real FILE --as-given` scores what comes out on
+the same scorecard. On the development sentences held apart from learning (macOS 27.2, English):
+
+| | This engine | macOS, its own correction | macOS, first guess for every word it flags |
+|---|---|---|---|
+| Mistakes that are not words, fixed | 68.5% | 63.6% | 72.5% |
+| Mistakes that are real words, fixed | 15.6% | 2.6% | 3.6% |
+| Wrong changes per 1,000 words typed | 0.56 | 3.34 | 5.81 |
+| Correctly typed words damaged | 0.013% | 0.142% | 0.419% |
+
+The last column is not something macOS does by itself: it shows what taking its top suggestion every time would
+cost. This is the public programming interface; the correction built into Apple's own text fields may differ.
+
 ## Sentences of your own (`SANDALPHON_HELDOUT`)
 
 Any plain-text file, one sentence per line, that the language model was not built from. It is used for the
