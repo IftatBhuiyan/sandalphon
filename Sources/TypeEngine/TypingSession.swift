@@ -336,7 +336,8 @@ public final class TypingSession {
         // word, that is what was meant: so is a known word and its "s" ("amy;s"), and the same with a comma
         // ("don,t"). (Not if the user has undone it before.)
         let key = String(semicolonKey)
-        if word.isEmpty, dirty, autocorrectEnabled, let stem = stemBeforeSemicolon, !lettersAfter.isEmpty,
+        // (And not in a list written without spaces, "red,s,blue": there the key is what it says.)
+        if word.isEmpty, dirty, autocorrectEnabled, let stem = stemBeforeSemicolon, !lettersAfter.isEmpty, String(ch) != key,
            !engine.user.keep.contains(normalize(stem + key + lettersAfter)),
            engine.lexicon.contains(normalize(stem + "'" + lettersAfter))
             || (lettersAfter == "s" && stem.count >= 3 && !stem.hasSuffix("s") && engine.isKnown(normalize(stem))

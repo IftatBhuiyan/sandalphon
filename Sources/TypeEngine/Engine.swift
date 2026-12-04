@@ -152,9 +152,9 @@ public final class Engine {
         if let text = try? String(contentsOf: dataDirectory.appendingPathComponent("typed_for.txt"), encoding: .utf8) {
             for line in text.split(whereSeparator: \.isNewline) where !line.hasPrefix("#") {
                 let p = line.split(separator: " ")
-                if p.count == 2, p[0] == "base", let v = Float(p[1]) { typedForBase = v }
+                if p.count == 2, p[0] == "base", let v = Float(p[1]), v.isFinite { typedForBase = v }
                 guard p.count == 4, let a = lexicon.index[String(p[0])], let b = lexicon.index[String(p[1])],
-                      let odds = Float(p[2]), let seen = Float(p[3]) else { continue }
+                      let odds = Float(p[2]), let seen = Float(p[3]), odds.isFinite, seen.isFinite else { continue }
                 typedFor[Lexicon.key(a, b)] = (odds, seen)
             }
         }
@@ -405,9 +405,11 @@ public final class Engine {
             guard let model = acceptModel, user.count(lower) == 0, user.fixes[lower] == nil else { return nil }
             let list = corrections(lower: lower, t: t, ctx: ctx)
             // (To a word that is itself written with a capital; to any other only when surer still: "Hsi" is not "His".)
-            guard let best = list.first, !Engine.neverSubstitute.contains(best.key), !lower.hasPrefix(best.key) else { return nil }
+            guard let best = list.first, !blocked(best.key), !lower.hasPrefix(best.key) else { return nil }
             let sure = model.probability(evidence(typed: typed, lower: lower, t: t, ctx: ctx, list: list))
-            guard sure >= (best.display != best.key ? Engine.nameRescue : Engine.nameRescueAny) else { return nil }
+            // ("I'm" is written with a capital and is no name.)
+            let proper = best.display != best.key && best.display.lowercased() == best.key && !best.key.contains("'") && best.key != "i"
+            guard sure >= (proper ? Engine.nameRescue : Engine.nameRescueAny) else { return nil }
             return differing(pattern.apply(to: best.display), from: typed)
         }
         // A change this person has made by hand at least twice ("improt" -> "import") is made for them, written
@@ -424,7 +426,7 @@ public final class Engine {
         let ruled = judge(typed: typed, lower: lower, t: t, pattern: pattern, ctx: ctx, early: false, cands: &cands)
         // What was learned from real typing has a say next to the rules: a correction they hold back is made when
         // it is nearly certain to be right, and one they would make is held back when it is more likely wrong.
-        if let model = acceptModel, t.count >= 2, let list = cands, let best = list.first, !Engine.neverSubstitute.contains(best.key) {
+        if let model = acceptModel, t.count >= 2, let list = cands, let best = list.first, !blocked(best.key) {
             let sure = model.probability(evidence(typed: typed, lower: lower, t: t, ctx: ctx, list: list))
             let top = differing(pattern.apply(to: best.display), from: typed)
             if let fix = ruled {
@@ -445,6 +447,11 @@ public final class Engine {
         guard let fix = judge(typed: typed, lower: lower, t: t, pattern: pattern, ctx: ctx, early: true, cands: &second) else { return nil }
         cands = second
         return fix
+    }
+
+    /// A correction that must never be made by itself: one of the words it would write is on the list.
+    private func blocked(_ key: String) -> Bool {
+        Engine.neverSubstitute.contains(key) || key.split(separator: " ").contains { Engine.neverSubstitute.contains(String($0)) }
     }
 
     /// The best correction for a word that is not a word, if it is certain enough to make outright.
@@ -939,7 +946,11 @@ public final class Engine {
         if min(a.count, b.count) >= 6, a.commonPrefix(with: b).count >= min(a.count, b.count) - 2 { return nil }
         // Nor a pair that real typing shows is hardly ever confused this way round ("here" is not "there").
         if let ai = lexicon.index[a], let bi = lexicon.index[b], let known = typedFor[Lexicon.key(ai, bi)], known.odds < typedForBase { return nil }
-        return sure >= Engine.lookBackRescue && user.count(a) == 0 ? top : nil
+        // Nor a word typed with a capital in the middle of a sentence: that is a name, whatever else it spells ("Mike").
+        if CasePattern(typed) == .capitalized, let before = left.last, before != Lexicon.startToken { return nil }
+        // (Whether they have typed the word before says nothing here: it is a real word, and it has just been
+        // counted. A change they undid is remembered, and is not made again.)
+        return sure >= Engine.lookBackRescue && !user.keep.contains(a) ? top : nil
     }
 
     /// The names of the numbers `lookBackEvidence` returns, in order.

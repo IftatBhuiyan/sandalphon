@@ -302,6 +302,7 @@ final class TypingTests: XCTestCase {
         // A real comma is left alone, with or without a space after it.
         XCTAssertEqual(type("yes,i know, we will "), "yes,i know, we will ")
         XCTAssertEqual(type("apples,pears and plums "), "apples,pears and plums ")
+        XCTAssertEqual(type("red,s,blue and can,t,then "), "red,s,blue and can,t,then ")
         // A real semicolon is left alone, with or without a space after it.
         XCTAssertEqual(type("we tried; it failed "), "we tried; it failed ")
         XCTAssertEqual(type("do it; then rest "), "do it; then rest ")
@@ -781,6 +782,32 @@ final class TypingTests: XCTestCase {
         let ms = Date().timeIntervalSince(start) * 1000 / Double(n)
         print(String(format: "analyze: %.3f ms per keystroke", ms))
         XCTAssertLessThan(ms, 3)
+    }
+
+    func testLearnedLookBack() {
+        // A real word left as typed is changed once the next words are there, also while the session is learning
+        // (the word has just been counted as typed: that must not stop it).
+        let s = session()
+        XCTAssertTrue(s.learningEnabled)
+        XCTAssertEqual(s.simulate(typing: "she bought tow tickets already "), "She bought two tickets already ")
+        // A capital in the middle of a sentence is a name, whatever else it spells.
+        XCTAssertEqual(session().simulate(typing: "yesterday i Mike the show now "), "Yesterday I Mike the show now ")
+    }
+
+    func testDecisionTableIsChecked() throws {
+        func model(_ text: String) throws -> AcceptModel? {
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("decision-\(UUID().uuidString).txt")
+            try text.write(to: url, atomically: true, encoding: .utf8)
+            defer { try? FileManager.default.removeItem(at: url) }
+            return AcceptModel(url: url)
+        }
+        XCTAssertNotNil(try model("features a b\nbase 0\n0:0.5:1:2 L1 L-1\n"))
+        XCTAssertNil(try model("features a b\nbase 0\n0:0.5:-1:2 L1 L-1\n"), "a branch to a node before the tree")
+        XCTAssertNil(try model("features a b\nbase 0\n0:0.5:0:2 L1 L-1\n"), "a branch back to itself")
+        XCTAssertNil(try model("features a b\nbase 0\n2:0.5:1:2 L1 L-1\n"), "a number that is not there")
+        XCTAssertNil(try model("features a b\nbase 0\n1:0.5:1:2 L1 L-1\nfeatures a\n"), "a second list of names")
+        // More or fewer numbers than the table names: no opinion, not a crash.
+        XCTAssertEqual(try model("features a b\nbase 0\n0:0.5:1:2 L1 L-1\n")?.probability([1]), 0.5)
     }
 
     func testEverydaySlips() {

@@ -12,8 +12,17 @@ struct AcceptModel {
     init?(url: URL) {
         guard let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
         for line in text.split(separator: "\n") where !line.hasPrefix("#") {
-            if line.hasPrefix("features ") { features = line.split(separator: " ").count - 1; continue }
-            if line.hasPrefix("base ") { base = Float(line.dropFirst(5)) ?? 0; continue }
+            if line.hasPrefix("features ") {
+                // One list of names, before any tree: the trees are checked against it.
+                guard features == 0, trees.isEmpty else { return nil }
+                features = line.split(separator: " ").count - 1
+                continue
+            }
+            if line.hasPrefix("base ") {
+                guard let b = Float(line.dropFirst(5)), b.isFinite else { return nil }
+                base = b
+                continue
+            }
             var tree: [Node] = []
             for item in line.split(separator: " ") {
                 if item.hasPrefix("L") {
@@ -25,8 +34,14 @@ struct AcceptModel {
                     tree.append(Node(feature: f, threshold: t, left: l, right: r, value: 0))
                 }
             }
-            // Every branch must lead to a node of this tree, or the file is not one of ours.
-            guard !tree.isEmpty, tree.allSatisfy({ $0.feature < 0 || (Int($0.left) < tree.count && Int($0.right) < tree.count && Int($0.feature) < features) }) else { return nil }
+            // Every branch must lead to a later node of this tree (so no path can go round in a circle) and read
+            // a number that is there, or the file is not one of ours.
+            guard !tree.isEmpty, tree.indices.allSatisfy({ k in
+                let n = tree[k]
+                if n.feature < 0 { return n.value.isFinite }
+                return Int(n.feature) < features && n.threshold.isFinite
+                    && Int(n.left) > k && Int(n.left) < tree.count && Int(n.right) > k && Int(n.right) < tree.count
+            }) else { return nil }
             trees.append(tree)
         }
         if trees.isEmpty { return nil }

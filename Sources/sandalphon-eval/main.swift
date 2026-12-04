@@ -130,6 +130,9 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
     /// Stops the run: a scorecard from a file that could not be read would show no damage at all.
     func fail(_ why: String) -> Never { FileHandle.standardError.write(Data((why + "\n").utf8)); exit(1) }
     guard let text = try? String(contentsOfFile: args[i + 1], encoding: .utf8) else { fail("cannot read \(args[i + 1])") }
+    // An option spelled wrong must not pass for one left out ("--as-gvien" would score this engine instead).
+    let options: Set<String> = ["--real", "--verbose", "--diagnose", "--limit", "--mistakes-per-1000", "--correct-words-beside-a-mistake", "--as-given", "--write"]
+    if let odd = args.first(where: { $0.hasPrefix("--") && !options.contains($0) }) { fail("unknown option \(odd)") }
     /// The number after an option, if it is there and within `range`.
     func number(_ name: String, _ range: ClosedRange<Double>, default d: Double) -> Double {
         guard let k = args.firstIndex(of: name) else { return d }
@@ -193,7 +196,8 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
     let diagnose = args.contains("--diagnose"), given = args.contains("--as-given")
     // --write OUT: the lines with what came out as a third column, to compare with another corrector's (--as-given).
     // Such a file holds text from the typing data: it is never committed.
-    let writing = args.firstIndex(of: "--write").map { $0 + 1 < args.count } ?? false
+    let writing = args.contains("--write")
+    if let k = args.firstIndex(of: "--write"), k + 1 >= args.count || args[k + 1].hasPrefix("--") { fail("--write needs a file to write to") }
     var written = ""
     var why: [String: [String: Int]] = [:], examples: [String: [String: Int]] = [:]
     func miss(_ meant: String, _ was: String, _ before: [String], wrong: Bool) {
@@ -211,7 +215,8 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
     let started = Date()
     var keysTyped = 0
     for line in text.split(whereSeparator: \.isNewline).prefix(limit) {
-        let halves = line.split(separator: "\t")
+        let halves = line.split(separator: "\t", omittingEmptySubsequences: false)
+        if given, halves.count != 3 { fail("--as-given needs three columns on every line (meant, typed, what came out): \(halves.count) found") }
         // --as-given: a third column holds what another corrector made of the line (scripts/apple-baseline.swift),
         // and is scored in place of this engine's own output.
         guard halves.count == (given ? 3 : 2) else { continue }
@@ -273,7 +278,7 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
             // (Only a piece of the word that was split: an unrelated change elsewhere in the line is its own.)
             let counted = words.indices.filter { k in
                 guard let piece = out[k], piece != words[k], piece != typed[k] else { return false }
-                return typed[k].hasPrefix(piece) || typed[k].hasSuffix(piece)
+                return typed[k].hasPrefix(piece) || typed[k].hasSuffix(piece) || words[k].hasPrefix(piece) || words[k].hasSuffix(piece)
             }.count
             let extra = max(0, produced.count - words.count - counted)
             if hadSlip { splitMistakes += extra } else { changed[1] += extra }
@@ -281,7 +286,9 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
         if hadSlip { if right { perfect += 1 } } else if right { cleanKept += 1 }
     }
     let seconds = Date().timeIntervalSince(started)
-    if writing, let k = args.firstIndex(of: "--write") { try? written.write(toFile: args[k + 1], atomically: true, encoding: .utf8) }
+    if writing, let k = args.firstIndex(of: "--write") {
+        do { try written.write(toFile: args[k + 1], atomically: true, encoding: .utf8) } catch { fail("cannot write \(args[k + 1])") }
+    }
     if lines + clean == 0 { fail("no usable lines in \(args[i + 1]) (meant<TAB>typed, the same number of words on both sides)") }
     func show(_ title: String, _ table: [String: [Int]]) {
         print(title)
@@ -321,7 +328,8 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
                      wrongRate * perThousand + changeRate * (1000 - perThousand), wrongRate * perThousand, changeRate * (1000 - perThousand)))
     }
     print(String(format: "  correct words damaged:                %5.3f%% [0.14%% or less]   (as the benchmark file mixes them)", 100 * damageRate))
-    print(String(format: "  engine time per key:                  %5.1f µs", seconds * 1e6 / Double(max(keysTyped, 1))))
+    // (Nothing was typed through the engine when the output was given.)
+    if !given { print(String(format: "  engine time per key:                  %5.1f µs", seconds * 1e6 / Double(max(keysTyped, 1)))) }
     if diagnose {
         print("mistakes not fixed, by why:")
         for (key, reasons) in why.sorted(by: { $0.value.values.reduce(0, +) > $1.value.values.reduce(0, +) }) {
