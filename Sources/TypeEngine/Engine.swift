@@ -82,7 +82,11 @@ public final class Engine {
     var midSlips: Float = env("SANDALPHON_MID_SLIPS") ?? 1.2
     var acceptModel: AcceptModel?
     var lookBackModel: AcceptModel?
-    static var lookBackRescue: Float = ProcessInfo.processInfo.environment["SANDALPHON_LB_RESCUE"].flatMap(Float.init) ?? 0.95
+    /// For a real word and another it may have been meant as: the log odds that it was, and the log of how often
+    /// the pair was seen (`Data/typed_for.txt`). Pairs not listed take `typedForBase` and 0.
+    var typedFor: [UInt64: (odds: Float, seen: Float)] = [:]
+    var typedForBase: Float = -4
+    static var lookBackRescue: Float = ProcessInfo.processInfo.environment["SANDALPHON_LB_RESCUE"].flatMap(Float.init) ?? 0.85
     static var lookBackVeto: Float = ProcessInfo.processInfo.environment["SANDALPHON_LB_VETO"].flatMap(Float.init) ?? 0
     static var nameRescue: Float = ProcessInfo.processInfo.environment["SANDALPHON_NAME_RESCUE"].flatMap(Float.init) ?? 0.97
     static var nameRescueAny: Float = ProcessInfo.processInfo.environment["SANDALPHON_NAME_ANY"].flatMap(Float.init) ?? 0.99
@@ -143,6 +147,16 @@ public final class Engine {
         if ProcessInfo.processInfo.environment["SANDALPHON_NO_ACCEPT"] == nil {
             acceptModel = AcceptModel(url: dataDirectory.appendingPathComponent("decision.txt"))
             lookBackModel = AcceptModel(url: dataDirectory.appendingPathComponent("lookback.txt"))
+        }
+        // How often one real word is typed for another ("form" for "from"), learned from real typing.
+        if let text = try? String(contentsOf: dataDirectory.appendingPathComponent("typed_for.txt"), encoding: .utf8) {
+            for line in text.split(whereSeparator: \.isNewline) where !line.hasPrefix("#") {
+                let p = line.split(separator: " ")
+                if p.count == 2, p[0] == "base", let v = Float(p[1]) { typedForBase = v }
+                guard p.count == 4, let a = lexicon.index[String(p[0])], let b = lexicon.index[String(p[1])],
+                      let odds = Float(p[2]), let seen = Float(p[3]) else { continue }
+                typedFor[Lexicon.key(a, b)] = (odds, seen)
+            }
         }
         if let v = ProcessInfo.processInfo.environment["SANDALPHON_ALPHA"].flatMap(Float.init) { alpha = v }
         if let v = ProcessInfo.processInfo.environment["SANDALPHON_GAMMA"].flatMap(Float.init) { gamma = v }
@@ -923,13 +937,15 @@ public final class Engine {
         if let ai = lexicon.index[a], lexicon.autoCap.contains(ai) || lexicon.displayForm(ai) != a { return nil }
         // The same for two endings of one longer word ("assures", "assured"; "resend", "resent").
         if min(a.count, b.count) >= 6, a.commonPrefix(with: b).count >= min(a.count, b.count) - 2 { return nil }
+        // Nor a pair that real typing shows is hardly ever confused this way round ("here" is not "there").
+        if let ai = lexicon.index[a], let bi = lexicon.index[b], let known = typedFor[Lexicon.key(ai, bi)], known.odds < typedForBase { return nil }
         return sure >= Engine.lookBackRescue && user.count(a) == 0 ? top : nil
     }
 
     /// The names of the numbers `lookBackEvidence` returns, in order.
     public static let lookBackNames = ["cost", "fitGain", "leftGain", "rightGain", "common", "typedCommon", "length", "swap",
                                        "sameLength", "firstLetter", "leftPair", "rightPair", "typedLeftPair", "typedRightPair",
-                                       "lead", "twoAfter", "sentenceStart", "capital"]
+                                       "lead", "twoAfter", "sentenceStart", "capital", "typedFor", "typedForSeen", "otherWay", "otherWaySeen"]
 
     /// For learning the look-back decision: the best other word for a real word left as typed, what is known
     /// about it as numbers, and what the rules alone do.
@@ -1006,6 +1022,8 @@ public final class Engine {
                 pair(ctx.b, best.word), pair(best.word, r1i), pair(ctx.b, ti), pair(ti, r1i),
                 min(best.score - second, 10), r2i == nil ? 0 : 1,
                 ctx.prev == Lexicon.startToken || ctx.prev == nil ? 1 : 0, CasePattern(typed) == .capitalized ? 1 : 0,
+                typedFor[Lexicon.key(ti, best.word)]?.odds ?? typedForBase, typedFor[Lexicon.key(ti, best.word)]?.seen ?? 0,
+                typedFor[Lexicon.key(best.word, ti)]?.odds ?? typedForBase, typedFor[Lexicon.key(best.word, ti)]?.seen ?? 0,
             ]
             top = CasePattern(current).apply(to: lexicon.displayForm(best.word))
         }
