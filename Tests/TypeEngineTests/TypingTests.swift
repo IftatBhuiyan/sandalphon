@@ -296,6 +296,12 @@ final class TypingTests: XCTestCase {
     func testSemicolonForApostrophe() {
         XCTAssertEqual(type("i;m sure they don;t know it;s here "), "I'm sure they don't know it's here ")
         XCTAssertEqual(type("we couldn;t and i;ll wait "), "we couldn't and I'll wait ")
+        // The comma is hit for the apostrophe too, and a known word takes its "s" either way.
+        XCTAssertEqual(type("i,m sure they don,t know it,s here "), "I'm sure they don't know it's here ")
+        XCTAssertEqual(type("that is amy;s desk and the dog,s bowl "), "that is amy's desk and the dog's bowl ")
+        // A real comma is left alone, with or without a space after it.
+        XCTAssertEqual(type("yes,i know, we will "), "yes,i know, we will ")
+        XCTAssertEqual(type("apples,pears and plums "), "apples,pears and plums ")
         // A real semicolon is left alone, with or without a space after it.
         XCTAssertEqual(type("we tried; it failed "), "we tried; it failed ")
         XCTAssertEqual(type("do it; then rest "), "do it; then rest ")

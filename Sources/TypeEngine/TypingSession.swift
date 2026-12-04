@@ -94,6 +94,8 @@ public final class TypingSession {
     /// The word that was finished by a semicolon, while the next word is being typed right after it.
     private var semicolonStem: String?
     private var semicolonTail = ""
+    /// The key that finished it: a semicolon, or a comma (which sits below the apostrophe's row and is hit for it too).
+    private var semicolonKey: Character = ";"
     /// Set when a correction changed the text inside the current token; cleared at the next whitespace.
     private var rawTokenBroken = false
 
@@ -331,11 +333,16 @@ public final class TypingSession {
         var committed: String?
         // The semicolon sits next to the apostrophe and is often hit in its place: "don;t", "i;m". When the word
         // before a semicolon and the letters typed straight after it, joined by an apostrophe, make a known
-        // word, that is what was meant. (Not if the user has undone it before.)
+        // word, that is what was meant: so is a known word and its "s" ("amy;s"), and the same with a comma
+        // ("don,t"). (Not if the user has undone it before.)
+        let key = String(semicolonKey)
         if word.isEmpty, dirty, autocorrectEnabled, let stem = stemBeforeSemicolon, !lettersAfter.isEmpty,
-           !engine.user.keep.contains(normalize(stem + ";" + lettersAfter)),
-           engine.lexicon.contains(normalize(stem + "'" + lettersAfter)) {
-            let typed = stem + ";" + lettersAfter
+           !engine.user.keep.contains(normalize(stem + key + lettersAfter)),
+           engine.lexicon.contains(normalize(stem + "'" + lettersAfter))
+            || (lettersAfter == "s" && stem.count >= 3 && !stem.hasSuffix("s") && engine.isKnown(normalize(stem))
+                // (unless the key was a slip for the letter beside it: "fee;s" is "feels", "see,s" is "seems")
+                && !engine.isKnown(normalize(stem + (semicolonKey == ";" ? "l" : "m") + "s"))) {
+            let typed = stem + key + lettersAfter
             if !context.isEmpty { context.removeLast() } // the stem, counted as a word at the semicolon
             let mended = engine.autocorrection(for: stem + "'" + lettersAfter, context: context) ?? stem + "'" + lettersAfter
             docRemove(typed.count)
@@ -364,7 +371,7 @@ public final class TypingSession {
                 // Spelling: normally already worked out while the word was being typed.
                 // Before a semicolon, a stem that only exists with an apostrophe ("couldn", "didn") is left alone:
                 // the semicolon may be a slip for the apostrophe, settled when the next word is finished.
-                let awaitsApostrophe = ch == ";" && engine.startsContraction(word) && !engine.isKnown(normalize(word))
+                let awaitsApostrophe = (ch == ";" || ch == ",") && engine.startsContraction(word) && !engine.isKnown(normalize(word))
                 if !awaitsApostrophe {
                     let fix = analysed ? pendingFix : engine.autocorrection(for: word, context: context)
                     // On Return, which may send the text, a fix the user taught it could not be undone: leave
@@ -429,7 +436,8 @@ public final class TypingSession {
         }
 
         // Remembered only for the very next word, typed straight after the semicolon.
-        semicolonStem = ch == ";" ? committed : nil
+        semicolonStem = ch == ";" || ch == "," ? committed : nil
+        semicolonKey = ch
 
         word = ""
         wordStart = nil

@@ -172,6 +172,11 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
     var intact = 0, damaged = 0, added = 0, uneven = 0, lines = 0, perfect = 0, clean = 0, cleanKept = 0
     var wrongs: [String: Int] = [:], lefts: [String: Int] = [:], harms: [String: Int] = [:]
     var unknownMeant = 0 // mistakes that are not words and whose intended word the dictionary does not hold either
+    // Mistakes that are the right word with a punctuation key beside it ("up/" at the end of a sentence, where the
+    // full stop was missed). The typing data strips the full stop from what was meant, so these count as mistakes
+    // left, though nothing should change them.
+    var strayKey = 0
+    let strays = CharacterSet(charactersIn: ",./\\;[]-'")
     // Correct words and the wrong changes made to them (damaged words, and words added or split), kept apart for
     // sentences with a mistake [0] and without [1]: the two are damaged at different rates.
     var correct = [0, 0], changed = [0, 0]
@@ -238,6 +243,7 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
             if words[k] != typed[k] {
                 count(words[k], typed[k], 0)
                 if !engine.isKnown(typed[k]), !engine.isKnown(words[k]) { unknownMeant += 1 }
+                if !engine.isKnown(typed[k]), typed[k].trimmingCharacters(in: strays) == words[k] { strayKey += 1 }
                 if out[k] == words[k] { count(words[k], typed[k], 1) } else {
                     right = false
                     if diagnose { miss(words[k], typed[k], Array(words[..<k].suffix(3)), wrong: out[k] != typed[k]) }
@@ -304,8 +310,8 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
     let wrongRate = Double(all[2] + splitMistakes) / Double(max(all[0], 1)), damageRate = Double(damaged) / Double(max(intact + damaged, 1))
     let changeRate = besideMistake * Double(changed[0]) / Double(max(correct[0], 1)) + (1 - besideMistake) * Double(changed[1]) / Double(max(correct[1], 1))
     print("scorecard (target in brackets):")
-    print(String(format: "  mistakes that are not words, fixed:   %5.1f%%  [90%%]   (for %.1f%% of them the word meant is not in the dictionary)",
-                 pct(non[1], non[0]), pct(unknownMeant, non[0])))
+    print(String(format: "  mistakes that are not words, fixed:   %5.1f%%  [90%%]   (for %.1f%% of them the word meant is not in the dictionary; %.1f%% are the right word with a stray punctuation key beside it)",
+                 pct(non[1], non[0]), pct(unknownMeant, non[0]), pct(strayKey, non[0])))
     print(String(format: "  mistakes that are real words, fixed:  %5.1f%%  [50%%]   (%.0f%% of all mistakes)", pct(real[1], real[0]), pct(real[0], all[0])))
     // Without both kinds of sentence (a run cut short with --limit) most of the weight would rest on nothing.
     if correct[0] == 0 || correct[1] == 0 || all[0] == 0 {
