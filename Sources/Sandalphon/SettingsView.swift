@@ -59,6 +59,7 @@ private struct TabStrip: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .focusEffectDisabled()   // the tint already shows which tab is chosen
                 .accessibilityLabel(pane.title)
                 .accessibilityAddTraits(chosen ? .isSelected : [])
             }
