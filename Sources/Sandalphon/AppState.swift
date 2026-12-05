@@ -6,12 +6,13 @@ import SentenceJudge
 import TypeEngine
 
 enum Pane: String, CaseIterable, Identifiable {
-    case overview, typing, shortcuts, apps, privacy
+    case overview, typing, style, shortcuts, apps, privacy
     var id: String { rawValue }
     var title: String {
         switch self {
         case .overview: return "General"
         case .typing: return "Typing"
+        case .style: return "Style"
         case .apps: return "Apps"
         case .shortcuts: return "Shortcuts"
         case .privacy: return "Privacy"
@@ -21,6 +22,7 @@ enum Pane: String, CaseIterable, Identifiable {
         switch self {
         case .overview: return "gearshape"
         case .typing: return "keyboard"
+        case .style: return "hexagon"
         case .apps: return "square.grid.2x2"
         case .shortcuts: return "text.badge.plus"
         case .privacy: return "hand.raised"
@@ -95,6 +97,8 @@ final class AppState: ObservableObject {
         settings.doubleSpacePeriod = defaults.bool(forKey: "doubleSpacePeriod")
         settings.retro = defaults.bool(forKey: "retro")
         settings.shimmer = defaults.bool(forKey: "shimmer")
+        // Only ever one of the measured leanings: anything else stored under this key reads as balanced.
+        settings.steering = Steering(name: defaults.string(forKey: "steering"))
         if let list = defaults.stringArray(forKey: "excluded") { settings.excluded = Set(list) }
         automaticUpdates = updater?.updater.automaticallyChecksForUpdates ?? false
         if !preview { refresh() }
@@ -165,6 +169,7 @@ final class AppState: ObservableObject {
         defaults.set(settings.doubleSpacePeriod, forKey: "doubleSpacePeriod")
         defaults.set(settings.retro, forKey: "retro")
         defaults.set(settings.shimmer, forKey: "shimmer")
+        defaults.set(settings.steering.name, forKey: "steering")
         defaults.set(Array(settings.excluded), forKey: "excluded")
         pushSettings()
     }

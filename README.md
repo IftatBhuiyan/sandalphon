@@ -52,6 +52,10 @@ you get    I got it from the store yesterday. It's an amazing place, you should 
   fixed for you there. Kept in one file on your Mac that you can read or erase.
 - **Text shortcuts.** Type `;addr` and a space and it becomes your address. Add them in Settings › Shortcuts;
   Delete straight after puts the shortcut back.
+- **Lean it your way.** Nothing is best at everything: an autocorrect that fixes more also changes more words
+  that were right. Settings › Style shows a map of six things Sandalphon can be good at, and lets you lean it
+  towards fixing more typos, catching more wrong words, or leaving more alone, a little (Chill) or a lot
+  (Aggressive). Point at a corner of the map to see what that choice gains and what it costs.
 - **Knows when to stay out.** It is off in terminals, code editors and password managers by default, ignores
   password fields, search boxes and address bars, and leaves URLs, emails, paths and `camelCase` alone.
 
@@ -105,6 +109,9 @@ Sandalphon sees every key you press, so this matters more than any feature:
   correction you undid, something typed only once is not saved. The file is
   readable only by your account, excluded from Time Machine, and can be inspected or erased from
   Settings › Privacy.
+- The skill map under Settings › Style is not about you. Its figures were measured by us on public typing
+  research before the release and come with the app; nothing you type is counted, timed or kept to draw it.
+  Your choice there is saved as one setting, like the other switches.
 - Secure password fields are invisible to it: macOS withholds their keys from every app. A field that shows a
   password as you type is an ordinary text field, so switch Sandalphon off in apps where you type secrets in the
   open. In an app you switch it off in, it makes no corrections and learns nothing, including in that app's

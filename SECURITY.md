@@ -28,6 +28,9 @@ the most important thing about it.
   in, it makes no corrections and learns nothing, including in that app's pop-up panels once it has identified
   them.
 - It contains no analytics, telemetry or crash reporting.
+- The skill map (Settings › Style) is drawn from figures measured on public typing research and shipped with
+  the app. It does not count, time or keep anything you type, and nothing about how you type can be read from
+  it. What you choose there is saved as a single word in the app's settings (for example `typos-chill`).
 
 ## How it is protected
 
@@ -47,6 +50,10 @@ the most important thing about it.
   hold words made of letters and apostrophes: something with a digit or a symbol in it is never saved.
 - **Updates** come only from the address built into the app, and are checked against a signature (EdDSA)
   before they are unpacked, on top of Apple's notarization.
+- **The Style setting cannot push it past what was tested.** Leaning Sandalphon chooses one of ten fixed sets
+  of thresholds, each measured before the release. Whatever is stored under that setting, by you or by
+  another program, anything that is not one of the ten names is read as Balanced, so the engine never runs
+  with numbers nobody measured.
 
 What it cannot protect against: a program already running as you with Accessibility or Input Monitoring
 permission can watch the keyboard itself, with or without Sandalphon, and any program running as you can read

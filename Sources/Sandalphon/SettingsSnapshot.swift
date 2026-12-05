@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import SwiftUI
+import TypeEngine
 
 /// Debug builds only: renders every settings page offscreen to PNG files, without starting the key tap.
 ///
@@ -45,6 +46,9 @@ enum SettingsSnapshot {
         state.systemAutocorrectOff = state.trusted
         state.launchAtLogin = state.trusted
         state.learnedWords = 1284
+        // --steer NAME and --hover SKILL: the Style page with a leaning chosen, and with a corner pointed at.
+        if let i = arguments.firstIndex(of: "--steer"), i + 1 < arguments.count { state.settings.steering = Steering(name: arguments[i + 1]) }
+        if let i = arguments.firstIndex(of: "--hover"), i + 1 < arguments.count { StylePane.previewHover = SkillMap.Skill(rawValue: arguments[i + 1]) }
         var height: CGFloat = MainView.height
         if let i = arguments.firstIndex(of: "--height"), i + 1 < arguments.count,
            let value = Double(arguments[i + 1]), value.isFinite, (300...4000).contains(value) {

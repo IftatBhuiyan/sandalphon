@@ -22,6 +22,8 @@ struct Settings {
     var retro = true
     /// Light sweeps through the letters of a word changed behind the caret.
     var shimmer = true
+    /// Which way the corrections lean (the Style page). One of a few measured sets of thresholds.
+    var steering = Steering.balanced
     var excluded: Set<String> = Settings.defaultExcluded
 
     /// Terminals, code editors and password managers: prose correction does more harm than good there.
@@ -231,6 +233,7 @@ final class Controller {
         session?.doubleSpacePeriod = settings.doubleSpacePeriod
         session?.retroEnabled = settings.retro
         session?.engine.capitalizeNames = settings.capitalizeNames
+        session?.engine.steer(settings.steering)
     }
 
     private var active: Bool { settings.enabled && !appExcluded && session != nil }

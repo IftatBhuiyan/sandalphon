@@ -134,6 +134,32 @@ are not words and 43.0% of those that are real words. It also made 15.6 wrong ch
 the whole sentence still stays under both targets for fixes, at a cost in wrong changes no one would accept from
 autocorrect.
 
+## The leanings on the Style page (`scripts/skill-map.sh`)
+
+Settings › Style lets a user lean Sandalphon one of three ways, a little or a lot. Each choice is a fixed set of
+thresholds (`Sources/TypeEngine/Steering.swift`), measured on the development half of the real-typing file with
+the reader of sentences, and on the two lists of words the dictionary does not know. The map in the app is drawn
+from this table (`Sources/TypeEngine/SkillMapFigures.swift`); run the script again when the engine changes what
+it corrects. Nothing is best at everything, which is the point of showing it:
+
+| Leaning | Typos fixed | Wrong words caught | Messy words fixed | Wrong changes per 1,000 words | Unknown names changed | Rare words changed |
+|---|---|---|---|---|---|---|
+| Balanced | 79.6% | 19.5% | 18.7% | 1.14 | 12.2% | 6.0% |
+| Fix more typos, chill | 80.5% | 19.5% | 19.4% | 1.17 | 13.0% | 6.9% |
+| Fix more typos, standard | 81.5% | 19.6% | 20.7% | 1.37 | 13.8% | 7.9% |
+| Fix more typos, aggressive | 82.7% | 19.6% | 21.7% | 1.63 | 19.5% | 11.2% |
+| Catch wrong words, chill | 79.6% | 21.4% | 18.9% | 1.31 | 12.2% | 6.0% |
+| Catch wrong words, standard | 79.6% | 23.2% | 19.1% | 1.48 | 12.2% | 6.0% |
+| Catch wrong words, aggressive | 79.6% | 24.7% | 19.1% | 2.07 | 12.2% | 6.0% |
+| Leave more alone, chill | 78.5% | 16.8% | 18% | 1.1 | 10.0% | 5.3% |
+| Leave more alone, standard | 76.2% | 14.9% | 16.6% | 1.05 | 6.8% | 3.5% |
+| Leave more alone, aggressive | 72.9% | 12.1% | 15% | 1 | 3.2% | 1.7% |
+
+The map's shape shows where a leaning stands among these ten on each skill (weakest at the inner ring, strongest
+at the rim), so it compares the choices with each other; the figures a user reads when pointing at a corner are
+the ones above. The same figures on the held-out test half are not measured: that file is read once per release,
+for the scorecard only.
+
 ## Sentences of your own (`SANDALPHON_HELDOUT`)
 
 Any plain-text file, one sentence per line, that the language model was not built from. It is used for the

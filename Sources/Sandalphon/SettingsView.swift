@@ -14,6 +14,7 @@ struct MainView: View {
                 switch state.pane {
                 case .overview: GeneralPane(state: state)
                 case .typing: TypingPane(state: state)
+                case .style: StylePane(state: state)
                 case .shortcuts: ShortcutsPane(state: state)
                 case .apps: AppsPane(state: state)
                 case .privacy: PrivacyPane(state: state)
@@ -74,7 +75,7 @@ private struct TabStrip: View {
 // MARK: - Shared pieces
 
 /// A small grey note under a group, aligned with the rows above it.
-private struct Note: View {
+struct Note: View {
     let text: String
     init(_ text: String) { self.text = text }
 
@@ -82,6 +83,7 @@ private struct Note: View {
         Text(text)
             .font(.callout)
             .foregroundStyle(.secondary)
+            .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 10)
@@ -89,7 +91,7 @@ private struct Note: View {
 }
 
 /// A coloured tile with a symbol, the way System Settings marks each row, so a row can be found by its look.
-private struct Tile: View {
+struct Tile: View {
     let symbol: String
     let color: Color
 
@@ -141,7 +143,7 @@ private struct SwitchRow: View {
 }
 
 /// Shown at the top of the other pages until Sandalphon is allowed to see typing, since until then they do nothing.
-private struct SetupBanner: View {
+struct SetupBanner: View {
     @ObservedObject var state: AppState
 
     var body: some View {

@@ -14,6 +14,15 @@ let engine = try Engine(dataDirectory: dataDir)
 let judge: CoreMLReader? = args.firstIndex(of: "--judge").flatMap { $0 + 1 < args.count ? CoreMLReader(directory: URL(fileURLWithPath: args[$0 + 1])) : nil }
 if args.contains("--judge"), judge == nil { FileHandle.standardError.write(Data("--judge needs a folder with judge.mlmodelc and judge_vocab.txt\n".utf8)); exit(1) }
 engine.reader = judge
+// --steer NAME: with one of the leanings a user can choose ("typos-aggressive"; see Steering.swift), to measure it.
+if let i = args.firstIndex(of: "--steer") {
+    guard i + 1 < args.count, Steering.all.contains(where: { $0.name == args[i + 1] }) else {
+        FileHandle.standardError.write(Data("--steer needs one of: \(Steering.all.map(\.name).joined(separator: ", "))\n".utf8)); exit(1)
+    }
+}
+/// The leaning asked for with --steer. Every engine this tool makes is leaned the same way.
+let steering = Steering(name: args.firstIndex(of: "--steer").map { args[$0 + 1] })
+engine.steer(steering)
 print(String(format: "loaded %d words in %.0f ms", engine.lexicon.count, Date().timeIntervalSince(start) * 1000))
 
 if let i = args.firstIndex(of: "--explain"), i + 1 < args.count {
@@ -46,6 +55,7 @@ if let i = args.firstIndex(of: "--session-speed"), i + 1 < args.count {
     let text = String(((try? String(contentsOfFile: args[i + 1], encoding: .utf8)) ?? "").prefix(400_000))
     for visible in [true, false] {
         let session = TypingSession(engine: try Engine(lexicon: engine.lexicon, dataDirectory: dataDir))
+        session.engine.steer(steering)
         session.suggestionsVisible = visible
         let t0 = Date()
         let out = session.simulate(typing: text)
@@ -169,7 +179,7 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
     func fail(_ why: String) -> Never { FileHandle.standardError.write(Data((why + "\n").utf8)); exit(1) }
     guard let text = try? String(contentsOfFile: args[i + 1], encoding: .utf8) else { fail("cannot read \(args[i + 1])") }
     // An option spelled wrong must not pass for one left out ("--as-gvien" would score this engine instead).
-    let options: Set<String> = ["--real", "--verbose", "--diagnose", "--limit", "--mistakes-per-1000", "--correct-words-beside-a-mistake", "--as-given", "--write", "--judge"]
+    let options: Set<String> = ["--real", "--verbose", "--diagnose", "--limit", "--mistakes-per-1000", "--correct-words-beside-a-mistake", "--as-given", "--write", "--judge", "--steer"]
     if let odd = args.first(where: { $0.hasPrefix("--") && !options.contains($0) }) { fail("unknown option \(odd)") }
     /// The number after an option, if it is there and within `range`.
     func number(_ name: String, _ range: ClosedRange<Double>, default d: Double) -> Double {
@@ -185,6 +195,7 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
         limit = n
     }
     let shared = try Engine(lexicon: engine.lexicon, dataDirectory: dataDir)
+    shared.steer(steering)
     shared.reader = judge
     /// What kind of mistake turned `a` (meant) into `b` (typed).
     func kind(_ a: String, _ b: String) -> String {
@@ -742,6 +753,7 @@ if let i = args.firstIndex(of: "--blind"), i + 1 < args.count {
         guard !slips.isEmpty else { continue }
         lines += 1
         let session = TypingSession(engine: try Engine(lexicon: lexicon, dataDirectory: dataDir))
+        session.engine.steer(steering)
         session.capitalizeSentences = false
         session.learningEnabled = false
         session.suggestionsEnabled = false
