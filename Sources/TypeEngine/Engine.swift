@@ -1020,6 +1020,10 @@ public final class Engine {
             limit = Engine.sentenceRescue
             read = true
         }
+        // "you voice your concerns": a possessive and then another one two words on makes the word between them
+        // a verb, not the thing owned.
+        let possessive: Set<String> = ["your", "my", "his", "her", "their", "our", "its"]
+        if possessive.contains((ruled ?? top).lowercased()), right.count >= 2, possessive.contains(normalize(right[1])) { return nil }
         if let fix = ruled { return fix.lowercased() == top.lowercased() && sure < Engine.lookBackVeto ? nil : fix }
         // Not for a word and its own longer or shorter form ("reconfigure", "reconfigured"): which of those is
         // meant is grammar, and the words around say too little about it. The reader of sentences does know

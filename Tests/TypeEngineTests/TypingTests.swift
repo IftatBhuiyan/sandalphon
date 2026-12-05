@@ -847,6 +847,9 @@ final class TypingTests: XCTestCase {
         // A sentence that is right as typed stays as typed.
         XCTAssertEqual(TypingSession(engine: engine).simulate(typing: "he asked me to send the report to you today "),
                        "He asked me to send the report to you today ")
+        // "voice" is what they do here, not what they own.
+        XCTAssertEqual(TypingSession(engine: engine).simulate(typing: "they listened to you voice your concerns "),
+                       "They listened to you voice your concerns ")
     }
 
     func testShiftHeldTooLong() {
