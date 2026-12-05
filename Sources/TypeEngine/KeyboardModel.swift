@@ -38,9 +38,11 @@ struct KeyboardModel {
     /// The longest words keep theirs: they are rare, and they are the ones typed with three slips at once.
     /// Four letters reach further: more near words found means fewer certain enough to change outright, and with
     /// the language data and limits of #39 and #43, 1.0 instead of 0.9 left 342 correct words damaged on the
-    /// development sentences instead of 499, fixing slightly more. Two and three letters reach just far enough
+    /// development sentences instead of 499, fixing slightly more; 1.15 then found more of the extra or left-out
+    /// first letters ("athe", "eed") with no more wrong changes or damage (and one more lowercase name, "kylo",
+    /// changed). Two and three letters reach just far enough
     /// for a neighbouring key on the common letters ("bht", "but"), which the word before can then support.
-    static let learnedReach: [Float] = [0.5, 0.78, 0.78, 1.0, 1.2, 1.5, 2.05, 2.4]
+    static let learnedReach: [Float] = [0.5, 0.78, 0.78, 1.15, 1.2, 1.5, 2.05, 2.4]
     /// True when the costs came from `typing_costs.txt`.
     let learned: Bool
 
