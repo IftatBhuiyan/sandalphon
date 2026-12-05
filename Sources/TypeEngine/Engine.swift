@@ -742,7 +742,7 @@ public final class Engine {
     /// The names of the numbers `evidence` returns, in order.
     public static let evidenceNames = ["cost", "lead", "costGap", "common", "length", "lengthChange", "oddTriples", "swap",
                                        "capital", "sentenceStart", "fit", "rivals", "twoWords", "firstLetter", "costShare",
-                                       "pairSeen", "typedFit"]
+                                       "pairSeen", "typedFit", "doubleOnly", "lettersDiffer", "lastLetter"]
 
     /// What is known about the best correction of a word that is not a word, as numbers: the evidence a decision
     /// to change it can be learned from. Nil when the word is known or nothing is found.
@@ -784,7 +784,19 @@ public final class Engine {
             best.cost / keyboard.maxCost(length: t.count),
             pair,
             log(max(probability(lower, nil, ctx), 1e-12)),
+            // (Whether the correction is a name, or sounds like what was typed, were tried and left out: the typing
+            // data is full of copied celebrity and place names, and with them valid names were changed to others.)
+            Engine.squeezed(lower) == Engine.squeezed(best.key) ? 1 : 0,
+            Float(min(zip(lower.utf8, best.key.utf8).filter { $0 != $1 }.count, 8)),
+            lower.utf8.last == best.key.utf8.last ? 1 : 0,
         ]
+    }
+
+    /// A word with each run of one letter written once ("tarrifs" and "tariffs" are both "tarifs").
+    static func squeezed(_ s: String) -> [UInt8] {
+        var out: [UInt8] = []
+        for c in s.utf8 where c != out.last { out.append(c) }
+        return out
     }
 
     /// Ranked corrections with scores, for diagnostics.

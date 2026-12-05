@@ -31,7 +31,10 @@ if let i = args.firstIndex(of: "--unknown"), i + 1 < args.count {
     var changed: [String] = []
     for w in words {
         // Mid-sentence, as typed: names keep their capital, the rest are lowercase.
-        if let fix = engine.autocorrection(for: w, context: ["ask"]) { changed.append("\(w)->\(fix)") }
+        // `--capitalised` types each with a capital, `--at-start` at the start of a sentence.
+        let word = args.contains("--capitalised") ? w.prefix(1).uppercased() + w.dropFirst() : w
+        let context = args.contains("--at-start") ? [Lexicon.startToken] : ["ask"]
+        if let fix = engine.autocorrection(for: word, context: context) { changed.append("\(word)->\(fix)") }
     }
     print("\(words.count) valid words not in the dictionary: \(changed.count) changed (\(String(format: "%.1f", 100 * Double(changed.count) / Double(max(words.count, 1))))%)")
     if args.contains("--verbose") { print("  ", changed.prefix(60).joined(separator: ", ")) }
@@ -132,7 +135,9 @@ if let i = args.firstIndex(of: "--evidence"), i + 2 < args.count {
     // engine knows about its best correction, whether that correction is the word that was meant, and what the
     // engine does today. `--evidence FILE OUT`. The words before are taken as meant.
     guard let text = try? String(contentsOfFile: args[i + 1], encoding: .utf8) else { exit(1) }
-    var out = "sentence\tright\tmistake\tapplied\t" + Engine.evidenceNames.joined(separator: "\t") + "\n"
+    // `--with-words` adds the word typed, the best correction and the word meant at the end of each line.
+    let withWords = args.contains("--with-words")
+    var out = "sentence\tright\tmistake\tapplied\t" + Engine.evidenceNames.joined(separator: "\t") + (withWords ? "\ttyped\tbest\tmeant" : "") + "\n"
     for line in text.split(whereSeparator: \.isNewline) {
         let halves = line.split(separator: "\t")
         guard halves.count == 2 else { continue }
@@ -145,7 +150,8 @@ if let i = args.firstIndex(of: "--evidence"), i + 2 < args.count {
             let auto = engine.autocorrection(for: typed[k], context: Array(before))
             let right = e.best == meant[k].lowercased() ? 1 : 0, mistake = meant[k].lowercased() != typed[k].lowercased() ? 1 : 0
             let applied = auto.map { $0.lowercased() == e.best ? 1 : 2 } ?? 0
-            out += "\(id)\t\(right)\t\(mistake)\t\(applied)\t" + e.numbers.map { String(format: "%.4f", $0) }.joined(separator: "\t") + "\n"
+            out += "\(id)\t\(right)\t\(mistake)\t\(applied)\t" + e.numbers.map { String(format: "%.4f", $0) }.joined(separator: "\t")
+                + (withWords ? "\t\(typed[k])\t\(e.best)\t\(meant[k].lowercased())" : "") + "\n"
         }
     }
     try? out.write(toFile: args[i + 2], atomically: true, encoding: .utf8)
@@ -234,6 +240,11 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
     if let k = args.firstIndex(of: "--write"), k + 1 >= args.count || args[k + 1].hasPrefix("--") { fail("--write needs a file to write to") }
     var written = ""
     var why: [String: [String: Int]] = [:], examples: [String: [String: Int]] = [:]
+    // SANDALPHON_MISSES=FILE: every miss, one per line (reason, typed as typed, meant, words before), for analysis.
+    // The file holds sentences' words: write it outside the repository and delete it afterwards.
+    let dumpMisses = ProcessInfo.processInfo.environment["SANDALPHON_MISSES"] != nil
+    var missLines: [String] = []
+    var original: [String: String] = [:]
     func miss(_ meant: String, _ was: String, _ before: [String], wrong: Bool) {
         let list = engine.ranked(was, context: before)
         let place = list.firstIndex { $0.key == meant }
@@ -249,6 +260,7 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
             why["fixable, not a word as typed", default: [:]][reason, default: 0] += 1
         }
         examples[reason, default: [:]]["\(was) (\(meant))", default: 0] += 1
+        if dumpMisses { missLines.append("\(reason)\t\(original[was] ?? was)\t\(meant)\t\(before.joined(separator: " "))") }
     }
     let started = Date()
     var keysTyped = 0
@@ -293,7 +305,10 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
                 }
                 if out[k] == words[k] { count(words[k], typed[k], 1) } else {
                     right = false
-                    if diagnose { miss(words[k], typed[k], Array(words[..<k].suffix(3)), wrong: out[k] != typed[k]) }
+                    if diagnose {
+                        if dumpMisses { original[typed[k]] = typedCased[k] }
+                        miss(words[k], typed[k], Array(words[..<k].suffix(3)), wrong: out[k] != typed[k])
+                    }
                     if out[k] != typed[k] {
                         count(words[k], typed[k], 2)
                         wrongs["\(typed[k])->\(out[k] ?? "(gone)") (\(words[k]))", default: 0] += 1
@@ -374,6 +389,9 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
     print(String(format: "  correct words damaged:                %5.3f%% [0.14%% or less]   (as the benchmark file mixes them)", 100 * damageRate))
     // (Nothing was typed through the engine when the output was given.)
     if !given { print(String(format: "  engine time per key:                  %5.1f µs  [never noticeable: flag anything near 1,000 µs]", seconds * 1e6 / Double(max(keysTyped, 1)))) }
+    if let path = ProcessInfo.processInfo.environment["SANDALPHON_MISSES"] {
+        try? (missLines.joined(separator: "\n") + "\n").write(toFile: path, atomically: true, encoding: .utf8)
+    }
     if diagnose {
         print("mistakes not fixed, by why:")
         for (key, reasons) in why.sorted(by: { $0.value.values.reduce(0, +) > $1.value.values.reduce(0, +) }) {
