@@ -613,9 +613,11 @@ public final class TypingSession {
         }
 
         // Remembered only for the very next word, typed straight after the semicolon.
-        semicolonStem = ch == ";" || ch == "," || ch == "." ? committed : nil
+        // (After a fix of two words, "a apple" -> "an apple", only the last of them is the stem.)
+        let stemCommitted = committed.flatMap { $0.split(separator: " ").last.map(String.init) }
+        semicolonStem = ch == ";" || ch == "," || ch == "." ? stemCommitted : nil
         semicolonKey = ch
-        semicolonTyped = word.isEmpty ? committed ?? "" : word
+        semicolonTyped = word.isEmpty ? stemCommitted ?? "" : word
         semicolonContext = context
 
         word = ""
@@ -668,6 +670,8 @@ public final class TypingSession {
     /// length the typed halves are not.
     private func keyInsideWord(stem: String, key: Character, tail: String) -> String? {
         guard stem.allSatisfy(\.isLetter), tail.allSatisfy(\.isLowercase) else { return nil }
+        // A file or folder name: "merge.d", "main.c", "notes.m".
+        if key == ".", tail.count == 1, "dhcmoar".contains(tail) { return nil }
         let lowStem = normalize(stem)
         // Two words with the space missing ("it;then", "some.one") are left as they are.
         if engine.isKnown(lowStem), tail.count >= 2, engine.isKnown(tail) { return nil }

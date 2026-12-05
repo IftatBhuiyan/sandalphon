@@ -309,6 +309,9 @@ final class TypingTests: XCTestCase {
         XCTAssertEqual(type("it ended.then we left "), "it ended.then we left ")
         XCTAssertEqual(type("in the U.S. and St.Louis "), "in the U.S. and St.Louis ")
         XCTAssertEqual(type("use react.js or vue.js "), "use react.js or vue.js ")
+        XCTAssertEqual(type("read merge.d and main.c first "), "read merge.d and main.c first ")
+        // After a fix of two words, only the last of them is mended: nothing before it is deleted.
+        XCTAssertEqual(type("i ate a apple;s core "), "I ate an apple's core ")
     }
 
     func testSemicolonForApostrophe() {
