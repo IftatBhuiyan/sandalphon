@@ -991,9 +991,15 @@ public final class TypingSession {
     private func sentence(before start: Int, in chars: [Character]) -> [String] {
         var from = min(start, chars.count)
         while from > 0, start - from < 300, !".!?\n".contains(chars[from - 1]) { from -= 1 }
-        let edges = CharacterSet.punctuationCharacters.subtracting(CharacterSet(charactersIn: "'"))
+        // (Plain Swift, not CharacterSet: the browser build has no Foundation character sets.)
+        func bare(_ word: Substring) -> String {
+            var w = word
+            while let c = w.first, c.isPunctuation, c != "'" { w.removeFirst() }
+            while let c = w.last, c.isPunctuation, c != "'" { w.removeLast() }
+            return String(w)
+        }
         return String(chars[from..<min(start, chars.count)]).split(whereSeparator: \.isWhitespace)
-            .map { $0.trimmingCharacters(in: edges) }.filter { !$0.isEmpty }
+            .map(bare).filter { !$0.isEmpty }
     }
 
     /// Re-examines the last few finished words in the light of what followed them.
