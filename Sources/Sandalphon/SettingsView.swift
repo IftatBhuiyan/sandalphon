@@ -1,18 +1,15 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The settings window: a sidebar of pages, laid out like System Settings so nothing has to be learned.
+/// The settings window: a row of tabs along the top, as in most Mac apps that live in the menu bar, and one
+/// short page under it. Each page leads with what most people change; the rest waits behind "More options".
 struct MainView: View {
     @ObservedObject var state: AppState
 
     var body: some View {
-        NavigationSplitView {
-            List(Pane.allCases, selection: Binding(get: { state.pane }, set: { state.pane = $0 ?? .overview })) { pane in
-                Label(pane.title, systemImage: pane.symbol).tag(pane)
-            }
-            .navigationSplitViewColumnWidth(min: 170, ideal: 180, max: 220)
-            .toolbar(removing: .sidebarToggle)
-        } detail: {
+        VStack(spacing: 0) {
+            TabStrip(selection: Binding(get: { state.pane }, set: { state.pane = $0 }))
+            Divider()
             Group {
                 switch state.pane {
                 case .overview: GeneralPane(state: state)
@@ -23,9 +20,44 @@ struct MainView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .navigationTitle(state.pane.title)
         }
-        .frame(minWidth: 720, minHeight: 500)
+        .frame(minWidth: Self.width, idealWidth: Self.width, maxWidth: Self.width, minHeight: 440, idealHeight: Self.height)
+        .ignoresSafeArea(.container, edges: .top)
+    }
+
+    static let width: CGFloat = 580
+    static let height: CGFloat = 520
+}
+
+/// The tabs: a symbol over a word, the chosen one tinted. Sits in the title bar, under the window buttons.
+private struct TabStrip: View {
+    @Binding var selection: Pane
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(Pane.allCases) { pane in
+                let chosen = pane == selection
+                Button { selection = pane } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: pane.symbol)
+                            .font(.system(size: 17, weight: .regular))
+                            .frame(height: 20)
+                        Text(pane.title).font(.system(size: 11, weight: chosen ? .semibold : .regular))
+                    }
+                    .frame(width: 74, height: 46)
+                    .foregroundStyle(chosen ? Color.accentColor : Color.secondary)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(chosen ? Color.primary.opacity(0.07) : .clear))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(pane.title)
+                .accessibilityAddTraits(chosen ? .isSelected : [])
+            }
+        }
+        .padding(.top, 30)       // below the close, minimise and zoom buttons
+        .padding(.bottom, 6)
+        .frame(maxWidth: .infinity)
+        .background(.bar)
     }
 }
 
@@ -46,17 +78,55 @@ private struct Note: View {
     }
 }
 
-/// A switch row with a title and an optional one-line explanation underneath, the System Settings way.
+/// A coloured tile with a symbol, the way System Settings marks each row, so a row can be found by its look.
+private struct Tile: View {
+    let symbol: String
+    let color: Color
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: 22, height: 22)
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(color.gradient))
+            .accessibilityHidden(true)
+    }
+}
+
+/// A row's title, with an optional example underneath in grey.
+private struct RowLabel: View {
+    let symbol: String
+    let color: Color
+    let title: String
+    var detail: String? = nil
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Tile(symbol: symbol, color: color)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                if let detail {
+                    Text(detail).font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+}
+
+/// A switch with a tile, a title and an optional one-line example.
 private struct SwitchRow: View {
+    let symbol: String
+    let color: Color
     let title: String
     var detail: String? = nil
     @Binding var isOn: Bool
 
     var body: some View {
         Toggle(isOn: $isOn) {
-            Text(title)
-            if let detail { Text(detail) }
+            RowLabel(symbol: symbol, color: color, title: title, detail: detail)
         }
+        .toggleStyle(.switch)
     }
 }
 
@@ -72,18 +142,16 @@ private struct SetupBanner: View {
                         .font(.title2)
                         .foregroundStyle(.orange)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Sandalphon is not correcting anything yet")
-                            .fontWeight(.medium)
-                        Text("It needs Accessibility access first. These settings take effect once it has it.")
+                        Text("Not correcting yet").fontWeight(.medium)
+                        Text("Sandalphon needs one permission first.")
                             .font(.callout)
                             .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 12)
                     Button("Finish Setup") { state.pane = .overview }
                         .buttonStyle(.borderedProminent)
                 }
-                .padding(.vertical, 4)
+                .padding(.vertical, 2)
             }
         }
     }
@@ -120,27 +188,27 @@ private struct GeneralPane: View {
         state.isActive ? .green : (state.trusted ? .orange : .red)
     }
 
-    private var statusDetail: String {
-        if !state.trusted { return "Needs Accessibility access to work" }
-        if !state.settings.enabled { return "Paused: your typing is left alone" }
+    private var statusText: String {
+        if !state.trusted { return "Needs one permission to start" }
+        if !state.settings.enabled { return "Paused. Your typing is left alone." }
         if !state.engineReady { return "Starting…" }
-        if !state.settings.autocorrect { return "On, but Autocorrect is switched off under Typing" }
-        return "On: correcting as you type, in every app"
+        if !state.settings.autocorrect { return "On, but typo fixing is off in Typing" }
+        return "On in every app"
     }
 
     var body: some View {
         Form {
             Section {
-                HStack(spacing: 14) {
+                HStack(spacing: 12) {
                     Image(nsImage: NSApp.applicationIconImage)
                         .resizable()
-                        .frame(width: 52, height: 52)
+                        .frame(width: 44, height: 44)
                         .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Sandalphon").font(.title3.weight(.semibold))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Sandalphon").font(.headline)
                         HStack(spacing: 6) {
-                            Circle().fill(statusColor).frame(width: 8, height: 8)
-                            Text(statusDetail).foregroundStyle(.secondary)
+                            Circle().fill(statusColor).frame(width: 7, height: 7)
+                            Text(statusText).font(.callout).foregroundStyle(.secondary)
                         }
                     }
                     Spacer(minLength: 12)
@@ -152,22 +220,22 @@ private struct GeneralPane: View {
                             .help(state.settings.enabled ? "Pause Sandalphon" : "Turn Sandalphon back on")
                     }
                 }
-                .padding(.vertical, 4)
             }
 
             if !state.trusted {
                 AccessibilitySetup(state: state)
             }
 
+            if state.trusted {
             Section {
                 TextEditor(text: $sample)
-                    .font(.system(size: 14))
-                    .frame(height: 64)
+                    .font(.system(size: 13))
+                    .frame(height: 46)
                     .scrollContentBackground(.hidden)
                     .scrollIndicators(.never)
                     .overlay(alignment: .topLeading) {
                         if sample.isEmpty {
-                            Text("Type here, mistakes and all: teh quick brown fox, i dont knwo…")
+                            Text("Type with mistakes: teh quick brown fox, i dont knwo…")
                                 .foregroundStyle(.tertiary)
                                 .padding(.leading, 5)
                                 .allowsHitTesting(false)
@@ -177,44 +245,33 @@ private struct GeneralPane: View {
             } header: {
                 Text("Try it")
             } footer: {
-                Note(!state.isActive ? "This works once Sandalphon is on."
-                     : state.settings.autocorrect ? "Words are fixed when you press space. Press Delete straight after to undo one."
-                     : "Autocorrect is off, so misspellings are left alone. Switch it on under Typing.")
+                Note(!state.isActive ? "Works once Sandalphon is on."
+                     : state.settings.autocorrect ? "Words are fixed when you press space. Press Delete right after to undo."
+                     : "Typo fixing is off. Switch it on in Typing.")
+            }
             }
 
-            Section("When Sandalphon runs") {
-                SwitchRow(title: "Open at login",
+            Section {
+                SwitchRow(symbol: "power", color: .gray, title: "Open at login",
                           isOn: Binding(get: { state.launchAtLogin }, set: { state.setLaunchAtLogin($0) }))
-                SwitchRow(title: "Turn off the macOS autocorrect",
-                          detail: state.systemAutocorrectOff
-                              ? "Recommended, so the two don't correct the same word. Open apps pick this up when they next start."
-                              : "Recommended: otherwise macOS and Sandalphon may both change the same word. Open apps pick up a change when they next start.",
+                SwitchRow(symbol: "character.cursor.ibeam", color: .orange, title: "Turn off Apple’s autocorrect",
+                          detail: "So two autocorrects don’t change the same word.",
                           isOn: Binding(get: { state.systemAutocorrectOff }, set: { state.setSystemAutocorrectOff($0) }))
-            }
-
-            if state.updater != nil {
-                Section("Updates") {
-                    SwitchRow(title: "Check for updates automatically",
+                if state.updater != nil {
+                    SwitchRow(symbol: "arrow.down.circle", color: .blue, title: "Update automatically",
                               isOn: Binding(get: { state.automaticUpdates }, set: { state.setAutomaticUpdates($0) }))
-                    LabeledContent(state.versionText) {
-                        Button("Check Now") { state.checkForUpdates() }
-                    }
                 }
             }
 
-            if !state.starNoteHidden {
-                Section {
-                    HStack(spacing: 12) {
-                        Image(systemName: "star")
-                            .foregroundStyle(.secondary)
-                            .accessibilityHidden(true)
-                        Text("Free and open source, with no tracking. A star on GitHub helps other people find it.")
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 12)
-                        Button("Star on GitHub") { state.openRepository() }
-                        Button("Hide") { state.hideStarNote() }
-                            .buttonStyle(.link)
+            Section {
+                HStack {
+                    Text(state.versionText).foregroundStyle(.secondary)
+                    Spacer()
+                    if state.updater != nil { Button("Check for Updates") { state.checkForUpdates() } }
+                    if !state.starNoteHidden {
+                        Button { state.openRepository() } label: { Label("Star on GitHub", systemImage: "star") }
+                            .contextMenu { Button("Hide This") { state.hideStarNote() } }
+                            .help("Free and open source, with no tracking. A star helps other people find it.")
                     }
                 }
             }
@@ -300,6 +357,7 @@ private struct DraggableApp: View {
 
 private struct TypingPane: View {
     @ObservedObject var state: AppState
+    @AppStorage("typingMoreShown") private var moreShown = false
 
     private func binding(_ key: WritableKeyPath<Settings, Bool>) -> Binding<Bool> {
         Binding(get: { state.settings[keyPath: key] }, set: { v in state.update { $0[keyPath: key] = v } })
@@ -310,72 +368,60 @@ private struct TypingPane: View {
             SetupBanner(state: state)
 
             Section {
-                SwitchRow(title: "Autocorrect",
-                          detail: "Fixes misspelled words when you press space, only when it is sure.",
+                SwitchRow(symbol: "checkmark", color: .green, title: "Fix typos",
+                          detail: "teh → the, when you press space",
                           isOn: binding(\.autocorrect))
-                SwitchRow(title: "Go back and fix earlier words",
-                          detail: "When the next words show one was wrong: “got it form the shop” → from.",
-                          isOn: binding(\.retro))
-                    .disabled(!state.settings.autocorrect)
-                SwitchRow(title: "Shimmer the word that was fixed",
-                          detail: "Light sweeps through an earlier word as it changes, so you can see what happened.",
-                          isOn: binding(\.shimmer))
-                    .disabled(!state.settings.autocorrect || !state.settings.retro)
-            } header: {
-                Text("Corrections")
+                Group {
+                    SwitchRow(symbol: "arrow.uturn.backward", color: .teal, title: "Fix earlier words",
+                              detail: "got it form the shop → from",
+                              isOn: binding(\.retro))
+                    SwitchRow(symbol: "textformat", color: .indigo, title: "Capital letters",
+                              detail: "Start of a sentence, i → I",
+                              isOn: binding(\.capitalizeSentences))
+                    SwitchRow(symbol: "mappin.and.ellipse", color: .pink, title: "Names and places",
+                              detail: "london → London, iphone → iPhone",
+                              isOn: binding(\.capitalizeNames))
+                    SwitchRow(symbol: "text.badge.checkmark", color: .purple, title: "Small grammar slips",
+                              detail: "could of → could have, a apple → an apple",
+                              isOn: binding(\.grammar))
+                }
+                .disabled(!state.settings.autocorrect)
             }
 
             Section {
-                SwitchRow(title: "Capitalise sentences",
-                          detail: "The first word of a message and after . ? !",
-                          isOn: binding(\.capitalizeSentences))
-                SwitchRow(title: "Capitalise names and places",
-                          detail: "london → London, friday → Friday, iphone → iPhone",
-                          isOn: binding(\.capitalizeNames))
-                SwitchRow(title: "Fix common grammar slips",
-                          detail: "could of → could have, a apple → an apple, repeated words",
-                          isOn: binding(\.grammar))
-                SwitchRow(title: "Double space adds a full stop",
-                          isOn: binding(\.doubleSpacePeriod))
-            } header: {
-                Text("Capitals and grammar")
-            } footer: {
-                if !state.settings.autocorrect {
-                    Note("Turn on Autocorrect to use these.")
+                LabeledContent("Undo a fix") {
+                    HStack(spacing: 6) {
+                        Text("right after").font(.callout).foregroundStyle(.secondary)
+                        Keys("Delete")
+                        Text("later").font(.callout).foregroundStyle(.secondary)
+                        Keys("⌃", "⌥", "Z")
+                    }
                 }
+            } footer: {
+                Note("Undo a fix twice and Sandalphon leaves that word alone for good.")
             }
-            .disabled(!state.settings.autocorrect)
 
             Section {
-                Picker("Show suggestions", selection: Binding(get: { state.settings.mode },
-                                                              set: { v in state.update { $0.mode = v } })) {
-                    Text("Only when I press ⌥ Esc").tag(SuggestMode.onDemand)
-                    Text("While I type").tag(SuggestMode.whileTyping)
-                    Text("Never").tag(SuggestMode.never)
-                }
-                if state.settings.mode == .whileTyping {
-                    SwitchRow(title: "Suggest the next word",
-                              detail: "After a space, offers the words most likely to come next.",
-                              isOn: binding(\.predictions))
-                }
-                if state.settings.mode != .never {
-                    SwitchRow(title: "Tab takes the highlighted suggestion",
-                              detail: "In one-line fields Tab moves to the next field, unless you asked for suggestions with ⌥ Esc.",
-                              isOn: binding(\.tabAccepts))
-                }
-            } header: {
-                Text("Suggestions")
-            } footer: {
-                Note("To fix a whole selection at once, right-click it and choose Services › Fix Typos with Sandalphon.")
-            }
-
-            Section("Keys") {
-                LabeledContent("Undo a correction, straight after it") { Keys("Delete") }
-                LabeledContent("Undo the latest correction, from anywhere") { Keys("⌃", "⌥", "Z") }
-                if state.settings.mode != .never {
-                    LabeledContent("Show suggestions for the word at the caret") { Keys("⌥", "Esc") }
-                    LabeledContent("Pick a suggestion") { Keys("⌃1", "⌃2", "⌃3") }
-                    LabeledContent("Hide suggestions") { Keys("Esc") }
+                DisclosureGroup("More options", isExpanded: $moreShown) {
+                    Picker("Suggestions", selection: Binding(get: { state.settings.mode },
+                                                             set: { v in state.update { $0.mode = v } })) {
+                        Text("When I press ⌥ Esc").tag(SuggestMode.onDemand)
+                        Text("As I type").tag(SuggestMode.whileTyping)
+                        Text("Never").tag(SuggestMode.never)
+                    }
+                    if state.settings.mode == .whileTyping {
+                        Toggle("Suggest the next word", isOn: binding(\.predictions))
+                    }
+                    if state.settings.mode != .never {
+                        Toggle("Tab picks the highlighted suggestion", isOn: binding(\.tabAccepts))
+                    }
+                    Toggle("Two spaces add a full stop", isOn: binding(\.doubleSpacePeriod))
+                        .disabled(!state.settings.autocorrect)
+                    Toggle("Shimmer a word when it is fixed later", isOn: binding(\.shimmer))
+                        .disabled(!state.settings.autocorrect || !state.settings.retro)
+                    Text("To fix a whole passage, select it, right-click and choose Services › Fix Typos with Sandalphon.")
+                        .font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
@@ -418,7 +464,7 @@ private struct AppsPane: View {
             Section {
                 let list = entries
                 if list.isEmpty {
-                    Text("No apps in this list.")
+                    Text("Sandalphon is on in every app.")
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .center)
                         .padding(.vertical, 10)
@@ -442,7 +488,7 @@ private struct AppsPane: View {
                     }
                 }
             } header: {
-                Text("Off in these apps")
+                Text("Sandalphon stays off in")
             } footer: {
                 HStack {
                     Button("Add App…", action: add)
@@ -457,11 +503,11 @@ private struct AppsPane: View {
             }
 
             Section {
-                Label("Terminals, code editors and password managers start in this list, since correcting prose there gets in the way.",
-                      systemImage: "info.circle")
-                Label("Password fields and search fields are always left alone, in every app.", systemImage: "lock")
-                Label("To switch the app you are in on or off quickly, use the menu bar icon.", systemImage: "menubar.arrow.up.rectangle")
+                Label("Terminals, code editors and password managers are here from the start.", systemImage: "terminal")
+                Label("Password and search fields are always left alone.", systemImage: "lock")
+                Label("Switch the app you are in from the menu bar icon.", systemImage: "menubar.arrow.up.rectangle")
             }
+            .font(.callout)
             .foregroundStyle(.secondary)
         }
         .formStyle(.grouped)
@@ -495,13 +541,14 @@ private struct ShortcutsPane: View {
             Section {
                 if state.shortcuts.isEmpty {
                     VStack(spacing: 4) {
+                        Image(systemName: "text.badge.plus").font(.title2).foregroundStyle(.secondary)
                         Text("No shortcuts yet")
-                        Text("For example, ;addr for your address or ;sig for your email signature.")
+                        Text("Type ;addr and get your whole address.")
                             .font(.callout)
                             .foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
+                    .padding(.vertical, 14)
                 } else {
                     ForEach(state.shortcuts) { s in
                         HStack(alignment: .firstTextBaseline, spacing: 14) {
@@ -543,10 +590,10 @@ private struct ShortcutsPane: View {
                 }
             }
             Section {
-                Label("Type a shortcut on its own, then a space or punctuation, and it becomes its text.", systemImage: "text.cursor")
-                Label("Press Delete straight after to put the shortcut back.", systemImage: "delete.left")
-                Label("Kept in one file on this Mac and never sent anywhere.", systemImage: "lock")
+                Label("Type the shortcut, then a space. Delete right after puts it back.", systemImage: "text.cursor")
+                Label("Saved only on this Mac.", systemImage: "lock")
             }
+            .font(.callout)
             .foregroundStyle(.secondary)
         }
         .formStyle(.grouped)
@@ -619,40 +666,36 @@ private struct PrivacyPane: View {
     var body: some View {
         Form {
             SetupBanner(state: state)
-            Section("Your typing stays on this Mac") {
-                Label("Nothing you type is ever sent anywhere, and no record of your typing is kept. It only goes online to check for and download updates from GitHub; automatic checks can be switched off under General. There are no analytics, no usage counts and no crash reports.", systemImage: "lock")
-                Label("It never sees secure password fields: macOS blocks them for every app. A field that shows a password as you type is an ordinary text field, so switch Sandalphon off in apps where you type secrets in the open.", systemImage: "key")
-                Label("It keeps words and short phrases you use more than once, words whose correction you undid, repairs you have made by hand twice the same way (with the word you typed before them, only if it is a dictionary word you use), and the names from your Mac account, so corrections fit how you write. Nothing else typed only once is saved, and the file is kept out of Time Machine.", systemImage: "brain")
-                Label("Text shortcuts are kept in their own file, containing only what you entered in Settings › Shortcuts.", systemImage: "text.badge.plus")
-            }
-            Section("Text shortcuts") {
-                LabeledContent("Shortcuts saved") {
-                    HStack(spacing: 8) {
-                        Text(state.shortcuts.count.formatted()).foregroundStyle(.secondary)
-                        Button("Delete All…", role: .destructive) { confirmingShortcuts = true }
-                            .disabled(state.shortcuts.isEmpty)
-                    }
+            Section {
+                RowLabel(symbol: "lock.fill", color: .green, title: "What you type never leaves this Mac")
+                RowLabel(symbol: "eye.slash.fill", color: .gray, title: "No account, no tracking, no analytics")
+                RowLabel(symbol: "key.fill", color: .orange, title: "Password fields are invisible to it")
+                RowLabel(symbol: "arrow.down", color: .blue, title: "It goes online only to check for updates")
+                DisclosureGroup("What exactly is saved?") {
+                    Text("To fit how you write, one file on this Mac keeps: words and short phrases you have used more than once; words whose fix you undid; repairs you made by hand the same way twice; and the names from your Mac account. Apart from a word whose fix you undid, nothing typed only once is saved, and nothing with a digit or symbol in it ever is. The file is readable only by you and kept out of Time Machine. Text shortcuts are in a second file, holding only what you entered in Shortcuts.")
+                        .font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 4)
                 }
             }
-            Section {
+            Section("Learned from you") {
                 LabeledContent("Words learned", value: state.learnedWords.formatted())
+                LabeledContent("Text shortcuts", value: state.shortcuts.count.formatted())
                 HStack {
-                    Button("Show File in Finder") {
+                    Button("Show in Finder") {
                         NSWorkspace.shared.activateFileViewerSelecting([state.userModelURL])
                     }
                     Spacer()
+                    Button("Delete Shortcuts…", role: .destructive) { confirmingShortcuts = true }
+                        .disabled(state.shortcuts.isEmpty)
                     Button("Forget Everything…", role: .destructive) { confirming = true }
                 }
-            } header: {
-                Text("Learned from you")
-            } footer: {
-                Note("Includes the spelling and grammar fixes you undid, so they are not made again.")
             }
             Section {
-                LabeledContent("Accessibility access") {
+                LabeledContent("Accessibility permission") {
                     HStack(spacing: 8) {
                         Text(state.trusted ? "Allowed" : "Not allowed").foregroundStyle(.secondary)
-                        Button("Open Settings…") { NSWorkspace.shared.open(AppState.accessibilityURL) }
+                        Button("Open System Settings") { NSWorkspace.shared.open(AppState.accessibilityURL) }
                     }
                 }
             }
@@ -661,7 +704,7 @@ private struct PrivacyPane: View {
         .confirmationDialog("Forget everything Sandalphon has learned from your typing?", isPresented: $confirming) {
             Button("Forget Everything", role: .destructive) { state.forgetLearned() }
         } message: {
-            Text("Learned words, phrases and the corrections you undid will be erased. This cannot be undone.")
+            Text("Learned words and the fixes you undid are erased. Your shortcuts stay. This cannot be undone.")
         }
         .confirmationDialog("Delete all your text shortcuts?", isPresented: $confirmingShortcuts) {
             Button("Delete All Shortcuts", role: .destructive) { state.updateShortcuts([]) }

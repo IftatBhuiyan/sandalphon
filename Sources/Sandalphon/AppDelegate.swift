@@ -69,16 +69,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private func showWindow(_ pane: Pane?) {
         if let pane { state.pane = pane }
         if window == nil {
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 560),
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: MainView.width, height: MainView.height),
                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                              backing: .buffered, defer: false)
             w.title = "Sandalphon"
+            w.titleVisibility = .hidden          // the tabs say where you are
+            w.titlebarAppearsTransparent = true
             w.contentViewController = NSHostingController(rootView: MainView(state: state))
-            w.setContentSize(NSSize(width: 760, height: 560))
+            w.setContentSize(NSSize(width: MainView.width, height: MainView.height))
             w.isReleasedWhenClosed = false
             w.delegate = self
             w.center()
-            w.setFrameAutosaveName("SandalphonMain")
+            w.setFrameAutosaveName("SandalphonSettings")   // a new name: the old, larger size is not restored
             window = w
         }
         // Show in the Dock and the app switcher while the window is open, like any other app.

@@ -45,7 +45,7 @@ enum SettingsSnapshot {
         state.systemAutocorrectOff = state.trusted
         state.launchAtLogin = state.trusted
         state.learnedWords = 1284
-        var height: CGFloat = 560
+        var height: CGFloat = MainView.height
         if let i = arguments.firstIndex(of: "--height"), i + 1 < arguments.count,
            let value = Double(arguments[i + 1]), value.isFinite, (300...4000).contains(value) {
             height = CGFloat(value)
@@ -53,13 +53,15 @@ enum SettingsSnapshot {
         for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             for pane in Pane.allCases {
                 state.pane = pane
-                let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 560),
+                let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: MainView.width, height: height),
                                       styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                                       backing: .buffered, defer: false)
                 window.appearance = NSAppearance(named: appearance)
                 window.title = "Sandalphon"
+                window.titleVisibility = .hidden
+                window.titlebarAppearsTransparent = true
                 window.contentViewController = NSHostingController(rootView: MainView(state: state).environment(\.controlActiveState, .key))
-                window.setContentSize(NSSize(width: 760, height: height))
+                window.setContentSize(NSSize(width: MainView.width, height: height))
                 window.setFrameOrigin(NSPoint(x: -10000, y: -10000))
                 window.orderFrontRegardless()
                 for _ in 0..<20 { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
