@@ -49,6 +49,19 @@ final class UserRepairTests: XCTestCase {
         var rejections: Int { engine.user.rejected["teh"] ?? 0 }
     }
 
+    func testForgetEverythingRightAfterAnUndoKeepsNothing() {
+        // The app forgets, saves, then resets the session: the undo still pending must not write the word back.
+        let d = Desk()
+        d.type("teh " + B)
+        d.session.forgetEverything()
+        d.engine.user.clear()
+        _ = d.engine.user.takeUnsaved()
+        d.session.reset()
+        XCTAssertEqual(d.rejections, 0)
+        XCTAssertNil(d.engine.user.takeUnsaved(), "nothing left to save")
+        XCTAssertEqual(d.again(), "the ", "nothing held either")
+    }
+
     func testOneUndoIsNotForGood() {
         // Fixed, undone with Backspace, typed on: left alone for now, fixed again later, never "kept" by that.
         let d = Desk()

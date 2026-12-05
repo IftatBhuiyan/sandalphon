@@ -212,6 +212,16 @@ public final class TypingSession {
         resetState()
     }
 
+    /// Everything learned was just erased: forget this session too, without settling a pending undo, which
+    /// would write the word whose fix was undone straight back.
+    public func forgetEverything() {
+        undone = nil
+        appUndoWatch = nil
+        appUndoRecent = nil
+        engine.forgetSession()
+        resetState()
+    }
+
     private func lastWord(_ text: String) -> String { normalize(String(text.split(separator: " ").last ?? "")) }
 
     /// A fix was undone (by Backspace here, or by the app's own undo). It is not made again for now; what the

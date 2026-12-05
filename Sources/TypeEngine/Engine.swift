@@ -1193,6 +1193,12 @@ public final class Engine {
 
     /// The user undid a fix of `typed` that may have been one of their own repairs: stop making it, and if it was
     /// one, leave the word as typed from now on.
+    /// Erases everything learned, and what this run holds back or has seen the user do.
+    func forgetSession() {
+        held = [:]
+        stance = [:]
+    }
+
     public func forgetOwnFix(_ typed: String) {
         let lower = normalize(typed)
         if user.forgetFix(lower) { user.markKept(lower) }

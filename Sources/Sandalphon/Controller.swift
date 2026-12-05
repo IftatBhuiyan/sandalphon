@@ -190,6 +190,7 @@ final class Controller {
     func forgetLearned() {
         onKeyThread {
             guard let url = self.userModelURL, let s = self.session else { return }
+            s.forgetEverything()
             s.engine.user.clear()
             // On the same queue as every other write, so an older copy can never land after this one.
             if let empty = s.engine.user.takeUnsaved() { self.saveQueue.async { empty.write(to: url) } }
