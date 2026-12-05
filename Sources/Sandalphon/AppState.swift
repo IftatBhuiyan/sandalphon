@@ -2,6 +2,7 @@ import AppKit
 import ApplicationServices
 import ServiceManagement
 import Sparkle
+import SentenceJudge
 import TypeEngine
 
 enum Pane: String, CaseIterable, Identifiable {
@@ -39,7 +40,7 @@ final class AppState: ObservableObject {
 
     /// Checks GitHub for new releases. Only started in a real app bundle with a feed configured.
     let updater: SPUStandardUpdaterController? = Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") != nil
-        ? SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil) : nil
+        ? SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: UpdateFeed.shared, userDriverDelegate: nil) : nil
     @Published var automaticUpdates = true
     /// Text shortcuts, saved to `ShortcutStore.url` whenever they change.
     @Published var shortcuts: [Shortcut] = ShortcutStore.load()
@@ -126,6 +127,20 @@ final class AppState: ObservableObject {
                   let engine = try? Engine(dataDirectory: dir, user: UserModel.load(from: url)) else {
                 NSLog("Sandalphon: could not load language data")
                 return
+            }
+            // The reader of sentences, if this build carries it: on this Mac only, consulted at look-back.
+            engine.reader = CoreMLReader(directory: dir)
+            _ = engine.reader?.doubt(words: ["hello", "there"], at: 0) // the first reading is slow: have it over with
+            // It is read on the key thread, up to four times at a space. On a Mac too slow for that (older Intel
+            // ones), look back without it, as before it existed.
+            if let reader = engine.reader {
+                // (A different sentence each time: the reader remembers the ones it has read.)
+                let times = ["today", "tomorrow", "soon", "later", "again"].map { last -> TimeInterval in
+                    let start = ProcessInfo.processInfo.systemUptime
+                    _ = reader.doubt(words: ["we", "will", "see", "you", "their", last], at: 4)
+                    return ProcessInfo.processInfo.systemUptime - start
+                }.sorted()
+                if times[2] > 0.006 { engine.reader = nil }
             }
             NSFullUserName().split(separator: " ").forEach { engine.addName(String($0)) }
             DispatchQueue.main.async {
@@ -261,7 +276,26 @@ final class AppState: ObservableObject {
     }
 
     func forgetLearned() {
-        controller.forgetLearned()
-        learnedWords = 0
+        let url = userModelURL
+        controller.forgetLearned { [weak self] gone in
+            if gone { self?.learnedWords = 0; return }
+            // Never say it is forgotten while the file is still there.
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "The learned words could not be erased from the disk"
+            alert.informativeText = "Sandalphon has forgotten them for now, but the file is still there and will be read again at the next start. Move it to the Trash yourself."
+            alert.addButton(withTitle: "Show in Finder")
+            alert.addButton(withTitle: "OK")
+            if alert.runModal() == .alertFirstButtonReturn { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+        }
+    }
+}
+
+/// Updates are looked for at the address built into the app, and nowhere else. Sparkle would otherwise use a
+/// feed address left in the app's preferences, which any program run by the same person can write.
+final class UpdateFeed: NSObject, SPUUpdaterDelegate {
+    static let shared = UpdateFeed()
+    func feedURLString(for updater: SPUUpdater) -> String? {
+        Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") as? String
     }
 }

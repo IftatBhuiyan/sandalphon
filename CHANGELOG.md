@@ -6,18 +6,56 @@ All notable changes to Sandalphon are recorded here. The format follows
 
 ## [Unreleased]
 
-### Added
-- It learns your own repairs: finish a word, go back into it with Delete and retype it, the same way after the
-  same dictionary word twice, and from then on Sandalphon fixes it for you there (not on Return, and not once
-  you leave the word as typed). Undoing one such fix stops it for good.
+## [1.4.0] - 2026-12-05
 
-### Fixed
-- A phrase is saved to the learned-words file only when each of its words is saved too.
-- A word that was already in the field is no longer learned when all you typed after it was a space.
+### Added
+- **Fixes real-word slips by reading the sentence.** A small language model that runs on your Mac (never
+  online) helps decide when a real word is the wrong one: *you* for *your*, *form* for *from*, *there* for
+  *their*. It looks back once the next words are there. On a Mac too slow for it, it steps aside.
+- **Learns your own repairs.** Finish a word, go back into it with Delete and retype it, the same way after the
+  same word twice, and from then on Sandalphon fixes it for you there.
+- **Reads what you mean when you undo.** One undo, by Delete or by the app's own ⌘Z, leaves the word alone for
+  about ten minutes, not for ever; undo it on two separate occasions and it is kept as typed for good. Putting
+  the fix back yourself, redoing it, or flipping back and forth are all understood, and it never fights you.
+- More everyday slips fixed: a key beside the apostrophe (*don;t*, *don,t*, *amy;s*), a key inside a word
+  (*p;ease*, *email.s*, *befor.e*), Shift held a moment too long (*THe*, *HOpefuly*), a letter typed too early,
+  and more slips at the start of short words (*athe*, *eed*).
+- A clear list in the README of where it works and the only places it stays off on purpose.
 
 ### Changed
-- The Privacy page in Settings says exactly what the learned-words file holds (including undone corrections
-  and the names from your Mac account) and that updates are downloaded as well as checked.
+- What each typing slip costs, and when to change a word, are now learned from real typing (the 136M Keystrokes
+  dataset, aggregate statistics only, with the authors' permission) instead of set by hand, and its language
+  data now covers all of OpenSubtitles plus Wikipedia. On real typing it fixes 79% of the slips that are not
+  words (was 72%) and 18% of real-word slips (was 7%), while making a third fewer wrong changes.
+- A fix retypes only the letters that differ, so it is quicker and calmer in slow apps.
+- Google Docs: if Docs does not let Accessibility read the document, Sandalphon now corrects from your keystrokes
+  alone instead of stopping.
+- Hyper, Tabby, VSCodium and Windsurf join the terminals and code editors where it is off by default.
+- The Privacy page in Settings says exactly what the learned-words file holds (including undone corrections,
+  with how often, and the names from your Mac account) and that updates are downloaded as well as checked.
+
+### Fixed
+- An accidental second space after a word is dropped instead of becoming a full stop.
+- A field read that is missing the keys just typed is no longer trusted.
+- Forget Everything right after an undo no longer writes the undone word back.
+- A phrase is saved to the learned-words file only when each of its words is saved too, and a word that was
+  already in the field is no longer learned when all you typed after it was a space.
+- Text shortcuts, undo from anywhere and two-word fixes: fixes from independent reviews.
+
+### Security
+From a security review of the whole app before this release:
+- A text shortcut expands only when every character of its key was typed by you. A key that was already in
+  the field, where a web page could have put it, no longer sets it off.
+- A fix to an earlier word goes in only if focus is still in the field it was checked against. A page that
+  moved focus in between could otherwise have had a few words from the other field typed into its own.
+- The optional debug log is no longer part of the app. It never held text, but it could be switched on by
+  another program and recorded where keys came from; a log left by an older version is removed at start.
+- Forget Everything also empties the list of recent corrections, and says so if the disk refuses to erase
+  the file instead of reporting it forgotten.
+- The saved files are private from the moment they are created (not a moment after), their folder is private
+  too, and they are never written through a link left in their place.
+- The app ignores its environment and a feed address left in its preferences: how it corrects and where it
+  looks for updates are fixed by the signed app. Releases are built from freshly fetched, pinned dependencies.
 
 ## [1.3.0] - 2026-11-30
 

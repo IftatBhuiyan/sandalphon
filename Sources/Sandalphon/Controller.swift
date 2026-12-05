@@ -29,6 +29,7 @@ struct Settings {
         "com.apple.Terminal", "com.googlecode.iterm2", "com.mitchellh.ghostty", "net.kovidgoyal.kitty",
         "org.alacritty", "dev.warp.Warp-Stable", "com.apple.dt.Xcode", "com.microsoft.VSCode",
         "com.todesktop.230313mzl4w4u92", "dev.zed.Zed", "com.sublimetext.4", "com.panic.Nova",
+        "co.zeit.hyper", "org.tabby", "com.vscodium", "com.exafunction.windsurf",
         "com.1password.1password", "com.apple.keychainaccess", "com.apple.Spotlight",
     ]
 
@@ -55,6 +56,10 @@ final class Controller {
     private var handsOff = false          // secure or search field, or a field of an excluded app
     private var lastFocusCheck: TimeInterval = 0
     private var field: AXUIElement?        // the field the session's text belongs to
+    private var trust = FieldTrust()       // whether reads of that field follow the typing (not in Google Docs)
+    private var fieldSerial = 0            // changes whenever the field does
+    /// The field a look-back fix was checked against; the fix goes in only while focus is still there.
+    private var retroField: AXUIElement?
     private var excludedOwner = false      // the focused field belongs to an excluded app (a panel)
     private var singleLine = false
     private var shortcuts: [String: String] = [:]
@@ -171,7 +176,9 @@ final class Controller {
             let url = self.userModelURL
             // Always through the queue, so `done` also waits for any earlier write still under way.
             self.saveQueue.async {
-                if let copy, let url { copy.write(to: url) }
+                if let copy, let url, !copy.write(to: url) {
+                    self.onKeyThread { self.session?.engine.user.markUnsaved() }   // tried again at the next save
+                }
                 done?()
             }
         }
@@ -186,13 +193,23 @@ final class Controller {
         }
     }
 
-    func forgetLearned() {
+    /// Forgets everything learned, in memory and on disk. `done` (main thread) says whether the file is really
+    /// gone or empty: if the disk refused both the write and the removal, the old file is still there.
+    func forgetLearned(done: @escaping (Bool) -> Void) {
+        guard runLoop != nil else { return done(false) }
         onKeyThread {
-            guard let url = self.userModelURL, let s = self.session else { return }
+            guard let url = self.userModelURL, let s = self.session else { return DispatchQueue.main.async { done(false) } }
+            s.forgetEverything()
             s.engine.user.clear()
+            let empty = s.engine.user.takeUnsaved()
+            self.caretMoved()   // also takes the recent corrections off the menu
             // On the same queue as every other write, so an older copy can never land after this one.
-            if let empty = s.engine.user.takeUnsaved() { self.saveQueue.async { empty.write(to: url) } }
-            self.caretMoved()
+            self.saveQueue.async {
+                var gone = empty?.write(to: url) ?? !FileManager.default.fileExists(atPath: url.path)
+                if !gone { gone = unlink(url.path) == 0 || errno == ENOENT }
+                if !gone { self.onKeyThread { self.session?.engine.user.markUnsaved() } }
+                DispatchQueue.main.async { done(gone) }
+            }
         }
     }
 
@@ -264,6 +281,9 @@ final class Controller {
                 accept(i, viaClick: false)
                 return nil
             }
+            // The app's own undo or redo may take back a fix just made, or put it back: the session looks at
+            // what stands there when the field is next read, so the fix is not simply made again.
+            if code == kVK_ANSI_Z, flags.contains(.maskCommand) { session.appUndo() }
             caretMoved()
             return pass
         }
@@ -287,6 +307,9 @@ final class Controller {
                 publish()
                 return nil
             }
+            // Esc can take the caret elsewhere (out of a header in Google Docs, out of a text box in Slides), and
+            // where the field cannot be read nothing else would notice.
+            caretMoved()
             return pass
         case kVK_LeftArrow, kVK_RightArrow, kVK_UpArrow, kVK_DownArrow, kVK_Home, kVK_End, kVK_PageUp, kVK_PageDown,
              kVK_ForwardDelete:
@@ -379,10 +402,21 @@ final class Controller {
         // A revision to an earlier word that has been checked against the field goes in now, ahead of this
         // key, so it can never interleave with what is being typed.
         var held = false
-        if let fix = session.takeRetro() {
-            inject(fix)
-            shimmer(over: fix)
-            held = true
+        if session.retroIsConfirmed {
+            // Checked against one field, typed a moment later: only if focus is still in that field. A page can
+            // move focus with no key or click, and the text typed again must never land somewhere else.
+            if let checked = retroField, FocusReader.focusIs(checked), let fix = session.takeRetro() {
+                inject(fix)
+                shimmer(over: fix, in: checked)
+                held = true
+            } else {
+                // Focus is somewhere else (or cannot be told): nothing known about the old field may touch this
+                // one, not the fix and not the word in progress. Start afresh and let the key through as it is.
+                retroField = nil
+                caretMoved()
+                return pass
+            }
+            retroField = nil
         }
         if session.kind(of: ch) == .delimiter {
             requested = false
@@ -441,7 +475,7 @@ final class Controller {
             let info = self.reader.read()
             self.onKeyThread {
                 guard gen == self.generation, let session = self.session else { return }
-                self.noteField(info)
+                let info = self.noteField(info)
                 if self.handsOff { return }
                 let anchor = self.anchor(for: info)
                 var items: [Suggestion] = []
@@ -483,11 +517,11 @@ final class Controller {
     private var shimmerEpoch = 0                       // key thread; moves on whenever the caret may have moved
 
     /// Shimmers the letters of the word a look-back fix has just changed, where the app reports its position.
-    private func shimmer(over fix: TypingSession.RetroFix) {
+    private func shimmer(over fix: TypingSession.RetroFix, in field: AXUIElement) {
         guard settings.shimmer, !fix.insert.isEmpty else { return }
         let epoch = shimmerEpoch
         axQueue.asyncAfter(deadline: .now() + 0.06) {
-            guard let found = self.reader.bounds(of: fix.insert, followedBy: fix.tail, endingBack: fix.back) else { return }
+            guard let found = self.reader.bounds(of: fix.insert, followedBy: fix.tail, endingBack: fix.back, in: field) else { return }
             self.onKeyThread {
                 // A click or a switch of app since then: the word is no longer where it was found.
                 guard epoch == self.shimmerEpoch else { return }
@@ -500,8 +534,10 @@ final class Controller {
     /// and typed again in one burst, so the caret never visibly travels and nothing typed meanwhile can land
     /// in the wrong place. Otherwise the caret steps back with the arrow keys, makes the change and returns.
     private func inject(_ fix: TypingSession.RetroFix) {
+        // Only the letters that differ are typed again ("ger a" to "get a" is three keys back, three forward).
+        let delete = fix.deleteCount - fix.shared, insert = String(fix.insert.dropFirst(fix.shared))
         if fix.canRewriteTail {
-            inject(Edit(deleteCount: fix.back + fix.deleteCount, insert: fix.insert + fix.tail, repostKey: false), then: nil)
+            inject(Edit(deleteCount: fix.back + delete, insert: insert + fix.tail, repostKey: false), then: nil)
             return
         }
         func tap(_ key: Int, times: Int) {
@@ -515,7 +551,7 @@ final class Controller {
             }
         }
         tap(kVK_LeftArrow, times: fix.back)
-        inject(Edit(deleteCount: fix.deleteCount, insert: fix.insert, repostKey: false), then: nil)
+        inject(Edit(deleteCount: delete, insert: insert, repostKey: false), then: nil)
         tap(kVK_RightArrow, times: fix.back)
     }
 
@@ -590,7 +626,7 @@ final class Controller {
             let info = self.reader.read()
             self.onKeyThread {
                 guard gen == self.generation, let session = self.session else { return }
-                self.noteField(info)
+                let info = self.noteField(info)
                 guard !self.handsOff else { return NSSound.beep() }
                 let seen = info?.textBefore?.replacingOccurrences(of: "\u{2019}", with: "'")
                     .replacingOccurrences(of: "\u{00A0}", with: " ")
@@ -614,7 +650,7 @@ final class Controller {
             let info = self.reader.read()
             self.onKeyThread {
                 guard gen == self.generation else { return }
-                self.noteField(info)
+                let info = self.noteField(info)
                 // Browsers store runs of spaces as non-breaking spaces.
                 guard !self.handsOff, let session = self.session, let word = session.doubleSpaceCandidate,
                       info?.selectionLength == 0,
@@ -661,11 +697,11 @@ final class Controller {
             self.onKeyThread {
                 // While hands-off, a newer key must not stop us noticing that focus has moved to a normal field.
                 if gen != self.generation, self.handsOff, info != nil {
-                    self.noteField(info)
+                    _ = self.noteField(info)
                     if !self.handsOff { self.session?.reset() } // start afresh, reading the field on the next key
                 }
                 guard gen == self.generation, let session = self.session else { return }
-                self.noteField(info)
+                let info = self.noteField(info)
                 if self.handsOff { return }
                 let usable = info?.selectionLength == 0 ? info?.textBefore : nil
                 if usable == nil && self.blind { return } // still nothing to go on; keep the hands-off state
@@ -689,22 +725,30 @@ final class Controller {
         }
     }
 
-    private func noteField(_ info: FocusInfo?) {
+    /// Notes which field has focus and what kind it is. Returns the read as far as it can be believed: the text
+    /// of a field that does not follow the typing is left out.
+    private func noteField(_ info: FocusInfo?) -> FocusInfo? {
         // A failed read says nothing about where focus is; inside an excluded app's panel, stay out until a
         // read shows focus has left it.
         // Focus can move to another field with no click, key or app switch (a page or app can do it). What is
         // known about the old field, and every correction made in it, must not be applied to the new one.
         if let element = info?.element {
+            if field == nil || !CFEqual(field!, element) { fieldSerial += 1 }
             if let known = field, !CFEqual(known, element) { session?.reset() }
             field = element
+            trust.read(field: fieldSerial, text: info?.textBefore)
         }
-        if info == nil && excludedOwner { return }
+        if info == nil && excludedOwner { return info }
         excludedOwner = info.map { settings.isExcluded($0.ownerBundleID) } ?? false
         handsOff = excludedOwner || (info.map { $0.isSecure || $0.isSearch } ?? false)
         singleLine = info?.isSingleLine ?? false
         session?.capitalizeFieldStart = !singleLine
         // Line breaks in a shortcut are typed only into a field known to take them.
         session?.multiline = info.map { !$0.isSingleLine } ?? false
+        guard var believed = info, info?.element != nil, !trust.trusts(fieldSerial) else { return info }
+        believed.textBefore = nil
+        believed.selectedText = nil
+        return believed
     }
 
     /// Runs once the key has been released to the app: compute suggestions, then locate the caret and
@@ -726,7 +770,7 @@ final class Controller {
             let info = self.reader.read()
             self.onKeyThread {
                 guard gen == self.generation, let session = self.session else { return }
-                self.noteField(info)
+                let info = self.noteField(info)
                 if self.handsOff {
                     session.seed(textBeforeCaret: nil)
                     self.hidePanel()
@@ -735,23 +779,30 @@ final class Controller {
                 if let text = info?.textBefore {
                     let seen = text.replacingOccurrences(of: "\u{2019}", with: "'")
                     let expected = session.word.replacingOccurrences(of: "\u{2019}", with: "'")
+                    let id = info?.element != nil ? self.fieldSerial : nil
                     if info?.selectionLength != 0 || !seen.hasSuffix(expected) {
                         if attempt == 0 {
                             self.verify(generation: gen, attempt: 1) // the app may just be slow to draw the key
                         } else {
+                            // The same answer each time, whatever is typed: the keys go somewhere this field
+                            // does not show (Google Docs). Once seen enough, its text is taken as unknown.
+                            if let id, info?.selectionLength == 0 { self.trust.mismatch(field: id, text: seen, page: info?.webPage) }
                             Debug.log("mismatch: hands off (selection=\(info?.selectionLength ?? -1))")
                             session.seed(textBeforeCaret: nil)        // not what we expected: hands off
                             self.hidePanel()
                         }
                         return
                     }
+                    if let id, !expected.isEmpty { self.trust.matched(field: id) }
                 }
                 // A revision of an earlier word is only allowed once the field is known to end with exactly
                 // what we believe was typed.
                 if let tail = session.pendingRetroTail {
                     let seen = info?.textBefore?.replacingOccurrences(of: "\u{2019}", with: "'")
                         .replacingOccurrences(of: "\u{00A0}", with: " ")
-                    session.confirmRetro(matches: seen?.hasSuffix(tail.replacingOccurrences(of: "\u{2019}", with: "'")) ?? false)
+                    let matches = seen?.hasSuffix(tail.replacingOccurrences(of: "\u{2019}", with: "'")) ?? false
+                    self.retroField = matches ? info?.element : nil
+                    session.confirmRetro(matches: matches && self.retroField != nil)
                 }
                 let anchor = self.anchor(for: info)
                 Debug.log("verify role=\(info?.role ?? "-") caret=\(info?.caret.map { "\($0)" } ?? "nil") frame=\(info?.frame.map { "\($0)" } ?? "nil") text=\(info?.textBefore != nil) items=\(session.suggestions.count)")
@@ -820,10 +871,25 @@ final class Controller {
     }
 }
 
-/// Optional diagnostics (`defaults write app.sandalphon.Sandalphon debugLog -bool true`).
-/// Records geometry and state only, never the text being typed.
+/// Diagnostics for development. Not in the app people install: only a build made with
+/// `scripts/build-app.sh --diagnostics` has it, and there it is switched on with
+/// `defaults write app.sandalphon.Sandalphon debugLog -bool true`. Records geometry and state, never the text
+/// being typed. Every other build removes a log an older version may have left.
+#if !SANDALPHON_DIAGNOSTICS
+enum Debug {
+    static let enabled = false
+    @inline(__always) static func log(_ message: @autoclosure () -> String) {}
+
+    /// Versions up to 1.3 could be told to keep a log of where keys came from and where the caret was.
+    static func retire() {
+        UserDefaults.standard.removeObject(forKey: "debugLog")
+        unlink(FileManager.default.temporaryDirectory.appendingPathComponent("sandalphon-debug.log").path)
+    }
+}
+#else
 enum Debug {
     static let enabled = UserDefaults.standard.bool(forKey: "debugLog")
+    static func retire() {}
     private static let url = FileManager.default.temporaryDirectory.appendingPathComponent("sandalphon-debug.log")
     private static let queue = DispatchQueue(label: "sandalphon.debug")
 
@@ -831,14 +897,15 @@ enum Debug {
         guard enabled else { return }
         let line = message() + "\n"
         queue.async {
-            if let h = try? FileHandle(forWritingTo: url) {
-                h.seekToEndOfFile(); h.write(line.data(using: .utf8)!); try? h.close()
-            } else {
-                try? line.write(to: url, atomically: true, encoding: .utf8)
-            }
+            // Private to the user, and never through a link someone left in its place.
+            let fd = open(url.path, O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW, 0o600)
+            guard fd >= 0 else { return }
+            _ = line.withCString { write(fd, $0, strlen($0)) }
+            close(fd)
         }
     }
 }
+#endif
 
 /// One run of the right-click service: its state lives on the key thread, its result is handed to the caller.
 private final class ServiceJob {

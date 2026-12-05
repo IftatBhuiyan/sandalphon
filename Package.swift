@@ -18,13 +18,15 @@ let package = Package(
         // The menu-bar app: keyboard tap, Accessibility, settings window.
         .executableTarget(
             name: "Sandalphon",
-            dependencies: ["TypeEngine", .product(name: "Sparkle", package: "Sparkle")],
+            dependencies: ["TypeEngine", "SentenceJudge", .product(name: "Sparkle", package: "Sparkle")],
             linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]
         ),
         // Command-line quality checks used by scripts/benchmark.sh.
-        .executableTarget(name: "sandalphon-eval", dependencies: ["TypeEngine"]),
+        // The small language model that reads the sentence at look-back (Core ML; not in the WebAssembly build).
+        .target(name: "SentenceJudge", dependencies: ["TypeEngine"]),
+        .executableTarget(name: "sandalphon-eval", dependencies: ["TypeEngine", "SentenceJudge"]),
         // The engine as WebAssembly for the website demo (scripts/build-web.sh).
         .executableTarget(name: "sandalphon-web", dependencies: ["TypeEngine"]),
-        .testTarget(name: "TypeEngineTests", dependencies: ["TypeEngine"]),
+        .testTarget(name: "TypeEngineTests", dependencies: ["TypeEngine", "SentenceJudge"]),
     ]
 )

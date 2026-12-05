@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private var timer: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        Debug.retire()
         NSApp.mainMenu = makeMainMenu()
         NSApp.servicesProvider = self
         NSUpdateDynamicServices()

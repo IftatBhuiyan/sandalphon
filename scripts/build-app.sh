@@ -5,6 +5,7 @@
 #   scripts/build-app.sh --install    also copy to /Applications and (re)launch
 #   scripts/build-app.sh --universal  Apple silicon + Intel (used for releases)
 #   scripts/build-app.sh --notarize   submit the DMG to Apple and staple the ticket
+#   scripts/build-app.sh --diagnostics  a development build that can keep a debug log (never notarized or released)
 #
 # Signing: uses the first "Developer ID Application" identity in the keychain, or $SANDALPHON_SIGN_IDENTITY.
 # Without one the app is ad-hoc signed, which works locally but loses the Accessibility grant on every rebuild.
@@ -13,12 +14,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-INSTALL=0; UNIVERSAL=0; NOTARIZE=0
+INSTALL=0; UNIVERSAL=0; NOTARIZE=0; DIAGNOSTICS=0
 for arg in "$@"; do
   case "$arg" in
     --install) INSTALL=1 ;;
     --universal) UNIVERSAL=1 ;;
     --notarize) NOTARIZE=1 ;;
+    --diagnostics) DIAGNOSTICS=1 ;;
     *) echo "unknown option: $arg" >&2; exit 2 ;;
   esac
 done
@@ -27,8 +29,10 @@ VERSION="$(cat VERSION)"
 BUILD="${SANDALPHON_BUILD:-$(git rev-list --count HEAD 2>/dev/null || echo 1)}"
 REPO="${SANDALPHON_REPO:-IftatBhuiyan/sandalphon}"
 
+if [[ $DIAGNOSTICS == 1 && $NOTARIZE == 1 ]]; then echo "a diagnostics build is never notarized" >&2; exit 2; fi
 ARCHS=()
 [[ $UNIVERSAL == 1 ]] && ARCHS=(--arch arm64 --arch x86_64)
+[[ $DIAGNOSTICS == 1 ]] && ARCHS+=(-Xswiftc -DSANDALPHON_DIAGNOSTICS)
 swift build -c release --product Sandalphon ${ARCHS[@]+"${ARCHS[@]}"}
 BIN="$(swift build -c release --product Sandalphon ${ARCHS[@]+"${ARCHS[@]}"} --show-bin-path)/Sandalphon"
 SPARKLE=.build/artifacts/sparkle/Sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework
@@ -38,8 +42,11 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/Data" "$APP/Contents/Frameworks"
 cp "$BIN" "$APP/Contents/MacOS/Sandalphon"
 cp Data/unigrams.txt Data/bigrams.txt Data/wordlist.txt Data/extra.txt Data/modern.txt Data/display.txt Data/misspellings.txt Data/misspellings_wikipedia.txt \
-   Data/phrases.txt Data/conv_vocab.txt Data/conv2.bin Data/conv3.bin \
+   Data/phrases.txt Data/typing_costs.txt Data/conv_vocab.txt Data/conv2.bin Data/conv3.bin Data/decision.txt Data/lookback.txt Data/typed_for.txt \
+   Data/slips.txt Data/lookback_slips.txt Data/lookback_sentence.txt Data/judge_vocab.txt Data/judge-LICENSE.txt \
    Data/README.md "$APP/Contents/Resources/Data/"   # the data's sources and licences (CC BY-SA 4.0 notice, SCOWL notice)
+# The reader of sentences (Core ML), compiled for the app.
+xcrun coremlcompiler compile Data/judge.mlpackage "$APP/Contents/Resources/Data/" >/dev/null
 # App icon. The layered paper icon (light and dark) is compiled from the Icon Composer file when the toolchain
 # can do it (Xcode 26 or later); otherwise the flat icon is used.
 cp Resources/Sandalphon.icns "$APP/Contents/Resources/Sandalphon.icns"

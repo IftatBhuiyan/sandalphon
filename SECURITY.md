@@ -12,8 +12,8 @@ the most important thing about it.
   installed.
 - To fit corrections to how you write, it keeps one file,
   `~/Library/Application Support/Sandalphon/user.json`, with: words and short phrases (up to three words) you
-  have typed more than once, with their counts; words or phrases whose correction you undid, so they are left
-  alone; repairs you made by hand twice the same way, each saved as the mistyped word, what you changed it to
+  have typed more than once, with their counts; words or phrases whose correction you undid, with how often (undone
+  once, a word is left alone for a few minutes; undone on two occasions, it is left alone for good); repairs you made by hand twice the same way, each saved as the mistyped word, what you changed it to
   and the word you typed just before it (only if that is a dictionary word you have typed more than once;
   otherwise nothing is saved), with a count, and a count of other repairs of the same word made only once; and
   the names from your Mac account, so they are never "corrected". Apart from a word whose correction you
@@ -28,6 +28,32 @@ the most important thing about it.
   in, it makes no corrections and learns nothing, including in that app's pop-up panels once it has identified
   them.
 - It contains no analytics, telemetry or crash reporting.
+
+## How it is protected
+
+- **Other programs cannot get inside it.** Release builds are signed with a Developer ID, notarized, and use the
+  hardened runtime with no exceptions: macOS refuses to load code into it that Apple or the developer did not
+  sign, and ignores injection through the environment. The app also ignores its own environment and launch
+  arguments.
+- **It never types one field's text into another.** A change to an earlier word is made only after the field
+  has been read and found to hold what was typed, and only while focus is still in that same field. Text that
+  was already in a field (a web page can put it there) never sets off a text shortcut.
+- **Nothing else can ask it for what you typed.** It has no network listener and no scripting interface. The
+  `sandalphon://` link only opens a page of its settings; the right-click service only returns the corrected
+  form of the text it was handed.
+- **No logs.** There is no debug log in the app people install. (Builds made from source with
+  `scripts/build-app.sh --diagnostics` have one for development; it records positions and states, never text.)
+- **Its files** are created readable only by your account, in a folder readable only by your account, and only
+  hold words made of letters and apostrophes: something with a digit or a symbol in it is never saved.
+- **Updates** come only from the address built into the app, and are checked against a signature (EdDSA)
+  before they are unpacked, on top of Apple's notarization.
+
+What it cannot protect against: a program already running as you with Accessibility or Input Monitoring
+permission can watch the keyboard itself, with or without Sandalphon, and any program running as you can read
+or change files in your account, including Sandalphon's two. That is why those files hold so little. They are
+not encrypted: encryption with a key kept in the Keychain would keep the learned words from a program that can
+only read files, and is being considered; it would not protect what you type as you type it, which no file is
+involved in.
 
 ## Reporting a vulnerability
 

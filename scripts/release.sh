@@ -32,6 +32,10 @@ if [[ $DRY == 0 ]] && git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; the
   [[ "$status" == 404 ]] || { echo "$TAG already has a release, or GitHub could not be asked (HTTP ${status:-none})" >&2; exit 1; }
 fi
 
+# Nothing left over from earlier builds goes into a release: the dependencies (Sparkle, and the tool that signs
+# the update) are fetched again, at exactly the versions in Package.resolved, and checked by SwiftPM.
+rm -rf .build build
+swift package resolve --force-resolved-versions
 swift test -c release
 scripts/build-app.sh --universal --notarize
 

@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import TypeEngine
 
 /// What the Accessibility API says about the focused text field.
 struct FocusInfo {
@@ -26,6 +27,9 @@ struct FocusInfo {
     var isSearch: Bool { subrole == "AXSearchField" || isAddressBar }
     /// Single-line fields use Tab to move between fields, so Tab must not accept suggestions there.
     var isSingleLine: Bool { role == "AXTextField" || role == "AXComboBox" }
+    /// The web page the field is in, as host and path ("docs.google.com/document/d/..."), looked up only for a
+    /// field that reads as empty.
+    var webPage: String?
 }
 
 /// Reads the focused field through Accessibility. Every call is cross-process and can be slow,
@@ -85,13 +89,18 @@ final class FocusReader {
     /// Where on screen `word` stands, when it ends about `back` characters before the caret. A few more keys
     /// may have been typed since `back` was counted, so nearby positions are tried and the text is checked.
     /// Nil if the app does not report positions (most web content) or the word is not found there.
-    func bounds(of word: String, followedBy tail: String, endingBack back: Int) -> (rect: CGRect, font: NSFont?)? {
+    /// Only in `field`, the one the change was made in: if focus has gone elsewhere, nothing there is read.
+    func bounds(of word: String, followedBy tail: String, endingBack back: Int, in field: AXUIElement) -> (rect: CGRect, font: NSFont?)? {
         var found = attribute(system, kAXFocusedUIElementAttribute as String)
         if found == nil, frontPID != 0 {
             found = attribute(AXUIElementCreateApplication(frontPID), kAXFocusedUIElementAttribute as String)
         }
-        guard let focused = found, CFGetTypeID(focused) == AXUIElementGetTypeID() else { return nil }
+        guard let focused = found, CFGetTypeID(focused) == AXUIElementGetTypeID(), CFEqual(focused, field) else { return nil }
         let el = focused as! AXUIElement
+        var kind = FocusInfo()
+        kind.role = attribute(el, kAXRoleAttribute as String) as? String
+        kind.subrole = attribute(el, kAXSubroleAttribute as String) as? String
+        guard !kind.isSecure else { return nil }
         guard let sel = attribute(el, kAXSelectedTextRangeAttribute as String), CFGetTypeID(sel) == AXValueGetTypeID() else { return nil }
         var range = CFRange()
         guard AXValueGetValue(sel as! AXValue, .cfRange, &range), range.length == 0 else { return nil }
@@ -103,7 +112,8 @@ final class FocusReader {
             let behind = tail.count == back ? (tail as NSString).length : back
             let start = range.location - behind - extra - length
             guard start >= 0, let whole = rangeValue(start, expectedLength), let r = rangeValue(start, length),
-                  parameterized(el, kAXStringForRangeParameterizedAttribute as String, whole) as? String == expected else { continue }
+                  (parameterized(el, kAXStringForRangeParameterizedAttribute as String, whole) as? String)?
+                      .replacingOccurrences(of: "\u{2019}", with: "'") == expected.replacingOccurrences(of: "\u{2019}", with: "'") else { continue }
             guard let b = rect(parameterized(el, kAXBoundsForRangeParameterizedAttribute as String, r)), b.height > 1 else { return nil }
             // Native text views report the font; web content usually does not.
             var font: NSFont?
@@ -114,6 +124,49 @@ final class FocusReader {
                 font = NSFont(name: name, size: size)
             }
             return (flipped(b), font)
+        }
+        return nil
+    }
+
+    /// Whether focus is in `field` at this moment. Asked on the key thread just before text that was checked
+    /// against that field is typed again, so it waits a twentieth of a second at most; no answer counts as no.
+    /// (A switch to another app is seen separately, and drops the change before it gets here.)
+    static func focusIs(_ field: AXUIElement) -> Bool {
+        var pid: pid_t = 0
+        guard AXUIElementGetPid(field, &pid) == .success else { return false }
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.05)
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute as CFString, &value) == .success,
+              let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return false }
+        return CFEqual(value, field)
+    }
+
+    private var lastPage: (element: AXUIElement, page: String?)?
+
+    /// The page around `el`: the nearest web area above it that has a web address (a frame of its own, such as
+    /// the one Google Docs takes keys in, is "about:blank" and belongs to the page around it). Remembered for the
+    /// focused field, so it is looked up once, not after every key.
+    private func webPage(above el: AXUIElement) -> String? {
+        if let last = lastPage, CFEqual(last.element, el) { return last.page }
+        let page = findPage(above: el)
+        lastPage = (el, page)
+        return page
+    }
+
+    private func findPage(above el: AXUIElement) -> String? {
+        var node: AXUIElement? = el
+        for _ in 0..<40 {
+            guard let current = node else { return nil }
+            if attribute(current, kAXRoleAttribute as String) as? String == "AXWebArea" {
+                let value = attribute(current, kAXURLAttribute as String)
+                let url = (value as? URL) ?? (value as? String).flatMap(URL.init(string:))
+                if let url, url.scheme == "https" || url.scheme == "http", let host = url.host?.lowercased() {
+                    return host + url.path
+                }
+            }
+            guard let parent = attribute(current, kAXParentAttribute as String), CFGetTypeID(parent) == AXUIElementGetTypeID() else { return nil }
+            node = (parent as! AXUIElement)
         }
         return nil
     }
@@ -185,6 +238,9 @@ final class FocusReader {
                 info.textBefore = ns.substring(with: NSRange(location: range.location - take, length: take))
             }
         }
+
+        // A web field that reads as empty: which page is it on? (Google Docs takes keys in an empty helper field.)
+        if let text = info.textBefore, FieldTrust.isBlank(text) { info.webPage = webPage(above: el) }
 
         // The character before the caret gives the most reliable line box; a zero-length range is the fallback
         // (and the only option at the start of a line).

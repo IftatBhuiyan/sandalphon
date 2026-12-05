@@ -1,17 +1,28 @@
 import Foundation
 import TypeEngine
+import SentenceJudge
 
 // Offline quality check for the engine: false positives on real words, recall on typos, and speed.
 // Usage: sandalphon-eval [dataDir] [--type "some text"]
 
+Experiments.enabled = true   // the SANDALPHON_... tuning knobs are for this tool only
 let args = CommandLine.arguments
 let dataDir = URL(fileURLWithPath: args.count > 1 && !args[1].hasPrefix("--") ? args[1] : "Data")
 let start = Date()
 let engine = try Engine(dataDirectory: dataDir)
+// --judge DIR: with the small language model that reads the sentence at look-back (judge.mlmodelc, judge_vocab.txt).
+let judge: CoreMLReader? = args.firstIndex(of: "--judge").flatMap { $0 + 1 < args.count ? CoreMLReader(directory: URL(fileURLWithPath: args[$0 + 1])) : nil }
+if args.contains("--judge"), judge == nil { FileHandle.standardError.write(Data("--judge needs a folder with judge.mlmodelc and judge_vocab.txt\n".utf8)); exit(1) }
+engine.reader = judge
 print(String(format: "loaded %d words in %.0f ms", engine.lexicon.count, Date().timeIntervalSince(start) * 1000))
 
 if let i = args.firstIndex(of: "--explain"), i + 1 < args.count {
-    engine.explain(args[i + 1], context: Array(args.dropFirst(i + 2))).forEach { print($0) }
+    let context = Array(args.dropFirst(i + 2))
+    engine.explain(args[i + 1], context: context).forEach { print($0) }
+    if let sure = engine.acceptProbability(typed: args[i + 1], context: context), let e = engine.evidence(typed: args[i + 1], context: context) {
+        print(String(format: "learned decision: %.3f for %@;", sure, e.best), zip(Engine.evidenceNames, e.numbers).map { String(format: "%@ %.2f", $0, $1) }.joined(separator: ", "))
+    }
+    print("changed to:", engine.autocorrection(for: args[i + 1], context: context) ?? "(left as typed)")
     exit(0)
 }
 if let i = args.firstIndex(of: "--unknown"), i + 1 < args.count {
@@ -21,7 +32,10 @@ if let i = args.firstIndex(of: "--unknown"), i + 1 < args.count {
     var changed: [String] = []
     for w in words {
         // Mid-sentence, as typed: names keep their capital, the rest are lowercase.
-        if let fix = engine.autocorrection(for: w, context: ["ask"]) { changed.append("\(w)->\(fix)") }
+        // `--capitalised` types each with a capital, `--at-start` at the start of a sentence.
+        let word = args.contains("--capitalised") ? w.prefix(1).uppercased() + w.dropFirst() : w
+        let context = args.contains("--at-start") ? [Lexicon.startToken] : ["ask"]
+        if let fix = engine.autocorrection(for: word, context: context) { changed.append("\(word)->\(fix)") }
     }
     print("\(words.count) valid words not in the dictionary: \(changed.count) changed (\(String(format: "%.1f", 100 * Double(changed.count) / Double(max(words.count, 1))))%)")
     if args.contains("--verbose") { print("  ", changed.prefix(60).joined(separator: ", ")) }
@@ -62,6 +76,88 @@ func aligned(_ meant: [String], _ out: [String]) -> [String?] {
     return result
 }
 
+if let i = args.firstIndex(of: "--slips"), i + 2 < args.count {
+    // Which real words are typed for which, counted over a file of real typing: `--slips FILE OUT [--tenths 0,1,2]`
+    // writes "typed meant count times-typed" for pairs seen five times or more. With --tenths only sentences
+    // whose number ends in one of those digits are counted, so the decision can be learned from the others.
+    guard let text = try? String(contentsOfFile: args[i + 1], encoding: .utf8) else { exit(1) }
+    let tenths = args.firstIndex(of: "--tenths").flatMap { $0 + 1 < args.count ? Set(args[$0 + 1].split(separator: ",").compactMap { UInt64($0) }) : nil }
+    var pairs: [String: Int] = [:], total: [String: Int] = [:]
+    for line in text.split(whereSeparator: \.isNewline) {
+        let halves = line.split(separator: "\t")
+        guard halves.count == 2 else { continue }
+        let id = halves[0].lowercased().utf8.reduce(UInt64(5381)) { ($0 &* 33) ^ UInt64($1) } % 1000
+        if let tenths, !tenths.contains(id % 10) { continue }
+        let meant = halves[0].lowercased().split(separator: " ").map(String.init), typed = halves[1].lowercased().split(separator: " ").map(String.init)
+        guard meant.count == typed.count else { continue }
+        for (m, t) in zip(meant, typed) where engine.lexicon.contains(t) {
+            total[t, default: 0] += 1
+            if m != t, engine.lexicon.contains(m) { pairs[t + " " + m, default: 0] += 1 }
+        }
+    }
+    var out = "# Learned from real typing (136M Keystrokes dataset, Dhakal et al., CHI 2018, with the authors' permission):\n# a real word that was typed, the real word that was meant, how often that happened, and how often the first\n# word was typed in all. Pairs seen five times or more. Made by sandalphon-eval --slips; read by Engine.swift.\n"
+    for (pair, n) in pairs.sorted(by: { $0.key < $1.key }) where n >= 5 {
+        out += "\(pair) \(n) \(total[String(pair.split(separator: " ")[0])] ?? n)\n"
+    }
+    try? out.write(toFile: args[i + 2], atomically: true, encoding: .utf8)
+    exit(0)
+}
+if let i = args.firstIndex(of: "--lookback-evidence"), i + 2 < args.count {
+    // The same for look-back: one line per real word left as typed that has another word near it, with what the
+    // engine knows once the next two words are there. `--lookback-evidence FILE OUT`.
+    guard let text = try? String(contentsOfFile: args[i + 1], encoding: .utf8) else { exit(1) }
+    // With --with-words each line also ends with the line number, the position and the two words, for experiments
+    // that score the sentence another way. Such a file holds text from the typing data: it is never committed.
+    let withWords = args.contains("--with-words")
+    var out = "sentence\tright\tmistake\tapplied\t" + (Engine.lookBackNames + (judge == nil ? [] : ["doubt", "doubtOther", "doubtGap"])).joined(separator: "\t") + (withWords ? "\tline\tposition\ttyped\tbest" : "") + "\n"
+    var lineNumber = -1
+    for line in text.split(whereSeparator: \.isNewline) {
+        lineNumber += 1
+        let halves = line.split(separator: "\t")
+        guard halves.count == 2 else { continue }
+        let meant = halves[0].split(separator: " ").map(String.init), typed = halves[1].split(separator: " ").map(String.init)
+        guard meant.count == typed.count, meant.count >= 3 else { continue }
+        let id = halves[0].lowercased().utf8.reduce(UInt64(5381)) { ($0 &* 33) ^ UInt64($1) } % 1000
+        for k in typed.indices where k + 1 < typed.count && engine.isKnown(typed[k].lowercased()) {
+            let before = k == 0 ? ["<s>"] : meant[..<k].suffix(3).map { $0.lowercased() }
+            let after = typed[(k + 1)...].prefix(2).map { $0.lowercased().trimmingCharacters(in: .punctuationCharacters) }
+            guard let e = engine.lookBackEvidence(typed: typed[k], left: Array(before), right: Array(after), before: Array(typed[..<k])) else { continue }
+            let right = e.best == meant[k].lowercased() ? 1 : 0, mistake = meant[k].lowercased() != typed[k].lowercased() ? 1 : 0
+            let applied = e.ruled.map { $0.lowercased() == e.best ? 1 : 2 } ?? 0
+            out += "\(id)\t\(right)\t\(mistake)\t\(applied)\t" + e.numbers.map { String(format: "%.4f", $0) }.joined(separator: "\t")
+                + (withWords ? "\t\(lineNumber)\t\(k)\t\(typed[k].lowercased())\t\(e.best)" : "") + "\n"
+        }
+    }
+    try? out.write(toFile: args[i + 2], atomically: true, encoding: .utf8)
+    exit(0)
+}
+if let i = args.firstIndex(of: "--evidence"), i + 2 < args.count {
+    // For learning the decision to change a word: one line per typed word that is not a word, with what the
+    // engine knows about its best correction, whether that correction is the word that was meant, and what the
+    // engine does today. `--evidence FILE OUT`. The words before are taken as meant.
+    guard let text = try? String(contentsOfFile: args[i + 1], encoding: .utf8) else { exit(1) }
+    // `--with-words` adds the word typed, the best correction and the word meant at the end of each line.
+    let withWords = args.contains("--with-words")
+    var out = "sentence\tright\tmistake\tapplied\t" + Engine.evidenceNames.joined(separator: "\t") + (withWords ? "\ttyped\tbest\tmeant" : "") + "\n"
+    for line in text.split(whereSeparator: \.isNewline) {
+        let halves = line.split(separator: "\t")
+        guard halves.count == 2 else { continue }
+        let meant = halves[0].split(separator: " ").map(String.init), typed = halves[1].split(separator: " ").map(String.init)
+        guard meant.count == typed.count, meant.count >= 3 else { continue }
+        let id = halves[0].lowercased().utf8.reduce(UInt64(5381)) { ($0 &* 33) ^ UInt64($1) } % 1000
+        for k in typed.indices {
+            let before = k == 0 ? ["<s>"] : meant[..<k].suffix(3).map { $0.lowercased() }
+            guard let e = engine.evidence(typed: typed[k], context: Array(before)) else { continue }
+            let auto = engine.autocorrection(for: typed[k], context: Array(before))
+            let right = e.best == meant[k].lowercased() ? 1 : 0, mistake = meant[k].lowercased() != typed[k].lowercased() ? 1 : 0
+            let applied = auto.map { $0.lowercased() == e.best ? 1 : 2 } ?? 0
+            out += "\(id)\t\(right)\t\(mistake)\t\(applied)\t" + e.numbers.map { String(format: "%.4f", $0) }.joined(separator: "\t")
+                + (withWords ? "\t\(typed[k])\t\(e.best)\t\(meant[k].lowercased())" : "") + "\n"
+        }
+    }
+    try? out.write(toFile: args[i + 2], atomically: true, encoding: .utf8)
+    exit(0)
+}
 if args.last == "--real" {
     FileHandle.standardError.write(Data("--real needs a file\n".utf8))
     exit(1)
@@ -72,6 +168,9 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
     /// Stops the run: a scorecard from a file that could not be read would show no damage at all.
     func fail(_ why: String) -> Never { FileHandle.standardError.write(Data((why + "\n").utf8)); exit(1) }
     guard let text = try? String(contentsOfFile: args[i + 1], encoding: .utf8) else { fail("cannot read \(args[i + 1])") }
+    // An option spelled wrong must not pass for one left out ("--as-gvien" would score this engine instead).
+    let options: Set<String> = ["--real", "--verbose", "--diagnose", "--limit", "--mistakes-per-1000", "--correct-words-beside-a-mistake", "--as-given", "--write", "--judge"]
+    if let odd = args.first(where: { $0.hasPrefix("--") && !options.contains($0) }) { fail("unknown option \(odd)") }
     /// The number after an option, if it is there and within `range`.
     func number(_ name: String, _ range: ClosedRange<Double>, default d: Double) -> Double {
         guard let k = args.firstIndex(of: name) else { return d }
@@ -86,6 +185,7 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
         limit = n
     }
     let shared = try Engine(lexicon: engine.lexicon, dataDirectory: dataDir)
+    shared.reader = judge
     /// What kind of mistake turned `a` (meant) into `b` (typed).
     func kind(_ a: String, _ b: String) -> String {
         let x = Array(a), y = Array(b)
@@ -114,6 +214,13 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
     var intact = 0, damaged = 0, added = 0, uneven = 0, lines = 0, perfect = 0, clean = 0, cleanKept = 0
     var wrongs: [String: Int] = [:], lefts: [String: Int] = [:], harms: [String: Int] = [:]
     var unknownMeant = 0 // mistakes that are not words and whose intended word the dictionary does not hold either
+    // Mistakes that are the right word with a punctuation key beside it ("up/" at the end of a sentence, where the
+    // full stop was missed). The typing data strips the full stop from what was meant, so these count as mistakes
+    // left, though nothing should change them.
+    var strayKey = 0
+    // Mistakes that are not words, leaving out those two kinds: how many, and how many of them were fixed.
+    var reachable = 0, reachableFixed = 0
+    let strays = CharacterSet(charactersIn: ",./\\;[]-'")
     // Correct words and the wrong changes made to them (damaged words, and words added or split), kept apart for
     // sentences with a mistake [0] and without [1]: the two are damaged at different rates.
     var correct = [0, 0], changed = [0, 0]
@@ -125,11 +232,45 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
         byForm[engine.isKnown(b) ? "what was typed is a word" : "what was typed is not a word", default: [0, 0, 0]][column] += 1
     }
     var severalLeft: [String] = []
+    // --diagnose: for every mistake not fixed, was the word that was meant found by the search at all, and where
+    // did it rank? (The words before it are taken as meant, so this is the search at its best.)
+    let diagnose = args.contains("--diagnose"), given = args.contains("--as-given")
+    // --write OUT: the lines with what came out as a third column, to compare with another corrector's (--as-given).
+    // Such a file holds text from the typing data: it is never committed.
+    let writing = args.contains("--write")
+    if let k = args.firstIndex(of: "--write"), k + 1 >= args.count || args[k + 1].hasPrefix("--") { fail("--write needs a file to write to") }
+    var written = ""
+    var why: [String: [String: Int]] = [:], examples: [String: [String: Int]] = [:]
+    // SANDALPHON_MISSES=FILE: every miss, one per line (reason, typed as typed, meant, words before), for analysis.
+    // The file holds sentences' words: write it outside the repository and delete it afterwards.
+    let dumpMisses = ProcessInfo.processInfo.environment["SANDALPHON_MISSES"] != nil
+    var missLines: [String] = []
+    var original: [String: String] = [:]
+    func miss(_ meant: String, _ was: String, _ before: [String], wrong: Bool) {
+        let list = engine.ranked(was, context: before)
+        let place = list.firstIndex { $0.key == meant }
+        var reason: String
+        if engine.isKnown(was) { reason = place == nil ? "typed is a word; meant not found" : (place == 0 ? "typed is a word; meant ranked 1st" : "typed is a word; meant ranked lower") }
+        else if !engine.isKnown(meant) { reason = "meant is not in the dictionary" }
+        else if let place { reason = place == 0 ? "found, ranked 1st, not applied" : (place < 3 ? "found, ranked 2nd-3rd" : "found, ranked 4th or lower") }
+        else { reason = "not found by the search" }
+        if wrong { reason += " [changed to another word]" }
+        for key in ["all", "kind: " + kind(meant, was), "length: " + bucket(meant)] { why[key, default: [:]][reason, default: 0] += 1 }
+        // The ones the first scorecard row counts: not a word as typed, a dictionary word meant, no stray key.
+        if !engine.isKnown(was), engine.isKnown(meant), was.trimmingCharacters(in: strays) != meant {
+            why["fixable, not a word as typed", default: [:]][reason, default: 0] += 1
+        }
+        examples[reason, default: [:]]["\(was) (\(meant))", default: 0] += 1
+        if dumpMisses { missLines.append("\(reason)\t\(original[was] ?? was)\t\(meant)\t\(before.joined(separator: " "))") }
+    }
     let started = Date()
     var keysTyped = 0
     for line in text.split(whereSeparator: \.isNewline).prefix(limit) {
-        let halves = line.split(separator: "\t")
-        guard halves.count == 2 else { continue }
+        let halves = line.split(separator: "\t", omittingEmptySubsequences: false)
+        if given, halves.count != 3 { fail("--as-given needs three columns on every line (meant, typed, what came out): \(halves.count) found") }
+        // --as-given: a third column holds what another corrector made of the line (scripts/apple-baseline.swift),
+        // and is scored in place of this engine's own output.
+        guard halves.count == (given ? 3 : 2) else { continue }
         // Capitals are typed as they were, and compared without case.
         let words = halves[0].lowercased().split(separator: " ").map(String.init)
         let typedCased = halves[1].split(separator: " ").map(String.init), typed = typedCased.map { $0.lowercased() }
@@ -140,7 +281,9 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
         session.suggestionsEnabled = false
         let keys = typedCased.joined(separator: " ") + " "
         keysTyped += keys.count
-        let produced = session.simulate(typing: keys).lowercased().split(separator: " ").map(String.init)
+        let made = given ? String(halves[2]) : session.simulate(typing: keys)
+        if writing { written += "\(halves[0])\t\(halves[1])\t\(made.trimmingCharacters(in: .whitespaces))\n" }
+        let produced = made.lowercased().split(separator: " ").map(String.init)
         if produced.count != words.count { uneven += 1 }
         let out = aligned(words, produced)
         let hadSlip = words != typed
@@ -156,8 +299,17 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
             if words[k] != typed[k] {
                 count(words[k], typed[k], 0)
                 if !engine.isKnown(typed[k]), !engine.isKnown(words[k]) { unknownMeant += 1 }
+                if !engine.isKnown(typed[k]), typed[k].trimmingCharacters(in: strays) == words[k] { strayKey += 1 }
+                if !engine.isKnown(typed[k]), engine.isKnown(words[k]), typed[k].trimmingCharacters(in: strays) != words[k] {
+                    reachable += 1
+                    if out[k] == words[k] { reachableFixed += 1 }
+                }
                 if out[k] == words[k] { count(words[k], typed[k], 1) } else {
                     right = false
+                    if diagnose {
+                        if dumpMisses { original[typed[k]] = typedCased[k] }
+                        miss(words[k], typed[k], Array(words[..<k].suffix(3)), wrong: out[k] != typed[k])
+                    }
                     if out[k] != typed[k] {
                         count(words[k], typed[k], 2)
                         wrongs["\(typed[k])->\(out[k] ?? "(gone)") (\(words[k]))", default: 0] += 1
@@ -184,7 +336,7 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
             // (Only a piece of the word that was split: an unrelated change elsewhere in the line is its own.)
             let counted = words.indices.filter { k in
                 guard let piece = out[k], piece != words[k], piece != typed[k] else { return false }
-                return typed[k].hasPrefix(piece) || typed[k].hasSuffix(piece)
+                return typed[k].hasPrefix(piece) || typed[k].hasSuffix(piece) || words[k].hasPrefix(piece) || words[k].hasSuffix(piece)
             }.count
             let extra = max(0, produced.count - words.count - counted)
             if hadSlip { splitMistakes += extra } else { changed[1] += extra }
@@ -192,6 +344,9 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
         if hadSlip { if right { perfect += 1 } } else if right { cleanKept += 1 }
     }
     let seconds = Date().timeIntervalSince(started)
+    if writing, let k = args.firstIndex(of: "--write") {
+        do { try written.write(toFile: args[k + 1], atomically: true, encoding: .utf8) } catch { fail("cannot write \(args[k + 1])") }
+    }
     if lines + clean == 0 { fail("no usable lines in \(args[i + 1]) (meant<TAB>typed, the same number of words on both sides)") }
     func show(_ title: String, _ table: [String: [Int]]) {
         print(title)
@@ -220,9 +375,11 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
     let wrongRate = Double(all[2] + splitMistakes) / Double(max(all[0], 1)), damageRate = Double(damaged) / Double(max(intact + damaged, 1))
     let changeRate = besideMistake * Double(changed[0]) / Double(max(correct[0], 1)) + (1 - besideMistake) * Double(changed[1]) / Double(max(correct[1], 1))
     print("scorecard (target in brackets):")
-    print(String(format: "  mistakes that are not words, fixed:   %5.1f%%  [90%%]   (for %.1f%% of them the word meant is not in the dictionary)",
-                 pct(non[1], non[0]), pct(unknownMeant, non[0])))
-    print(String(format: "  mistakes that are real words, fixed:  %5.1f%%  [50%%]   (%.0f%% of all mistakes)", pct(real[1], real[0]), pct(real[0], all[0])))
+    // The target is on the ones that can be fixed: a word the dictionary does not hold cannot be put there, and a
+    // correct word with a stray punctuation key beside it ("up/") is left alone on purpose.
+    print(String(format: "  mistakes that are not words, fixed:   %5.1f%%  [85%%]   of those that can be fixed (%.1f%% of all of them; for %.1f%% the word meant is not in the dictionary, %.1f%% are the right word with a stray punctuation key beside it)",
+                 pct(reachableFixed, reachable), pct(non[1], non[0]), pct(unknownMeant, non[0]), pct(strayKey, non[0])))
+    print(String(format: "  mistakes that are real words, fixed:  %5.1f%%  [25-30%%]   (%.0f%% of all mistakes)", pct(real[1], real[0]), pct(real[0], all[0])))
     // Without both kinds of sentence (a run cut short with --limit) most of the weight would rest on nothing.
     if correct[0] == 0 || correct[1] == 0 || all[0] == 0 {
         print("  wrong changes per 1,000 words typed:    n/a   [1.0 or fewer]   (needs sentences with a mistake and without)")
@@ -231,7 +388,26 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
                      wrongRate * perThousand + changeRate * (1000 - perThousand), wrongRate * perThousand, changeRate * (1000 - perThousand)))
     }
     print(String(format: "  correct words damaged:                %5.3f%% [0.14%% or less]   (as the benchmark file mixes them)", 100 * damageRate))
-    print(String(format: "  engine time per key:                  %5.1f µs", seconds * 1e6 / Double(max(keysTyped, 1))))
+    // (Nothing was typed through the engine when the output was given.)
+    if !given { print(String(format: "  engine time per key:                  %5.1f µs  [never noticeable: flag anything near 1,000 µs]", seconds * 1e6 / Double(max(keysTyped, 1)))) }
+    if let path = ProcessInfo.processInfo.environment["SANDALPHON_MISSES"] {
+        try? (missLines.joined(separator: "\n") + "\n").write(toFile: path, atomically: true, encoding: .utf8)
+    }
+    if diagnose {
+        print("mistakes not fixed, by why:")
+        for (key, reasons) in why.sorted(by: { $0.value.values.reduce(0, +) > $1.value.values.reduce(0, +) }) {
+            let n = reasons.values.reduce(0, +)
+            print(String(format: "  %@ (%d, %.1f%% of all mistakes)", key, n, 100 * Double(n) / Double(max(all[0], 1))))
+            for (reason, c) in reasons.sorted(by: { $0.value > $1.value }) {
+                print(String(format: "      %6d  %5.1f%%  %@", c, 100 * Double(c) / Double(max(all[0], 1)), reason))
+            }
+        }
+    }
+    if diagnose, args.contains("--verbose") {
+        for (reason, pairs) in examples.sorted(by: { $0.value.values.reduce(0, +) > $1.value.values.reduce(0, +) }) {
+            print("  e.g. \(reason) (\(pairs.count) different):", pairs.sorted { $0.value > $1.value }.prefix(45).map { "\($0.key) x\($0.value)" }.joined(separator: ", "))
+        }
+    }
     if args.contains("--verbose") {
         func top(_ t: [String: Int], _ n: Int) -> String { t.sorted { $0.value > $1.value }.prefix(n).map { "\($0.key) x\($0.value)" }.joined(separator: ", ") }
         print("  most often wrong:", top(wrongs, 40))

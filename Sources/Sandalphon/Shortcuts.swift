@@ -1,4 +1,5 @@
 import Foundation
+import TypeEngine
 
 /// One text shortcut: typing `key` on its own, then a space or punctuation, types `text` instead.
 struct Shortcut: Codable, Identifiable, Equatable {
@@ -28,12 +29,10 @@ enum ShortcutStore {
             if !fm.fileExists(atPath: url.path) { return true }
             return (try? fm.removeItem(at: url)) != nil
         }
-        try? fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        guard let data = try? encoder.encode(list), (try? data.write(to: url, options: [.atomic])) != nil else { return false }
-        try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
-        return true
+        guard let data = try? encoder.encode(list) else { return false }
+        return PrivateFile.write(data, to: url)
     }
 
     /// Why `key` cannot be used, or nil if it can. `others` are the keys already taken.

@@ -18,6 +18,15 @@ public struct Edit: Equatable {
         self.insert = insert
         self.repostKey = repostKey
     }
+
+    /// The same change, made with as few keys as it takes. `old` is the text being replaced: the letters it
+    /// shares with the new text at the start are left where they are, so "ger" becomes "get" by retyping one
+    /// letter. In an app that draws slowly, a whole word deleted and typed again is seen half done.
+    public func sparing(_ old: String) -> Edit {
+        guard old.count == deleteCount else { return self }
+        let shared = zip(old, insert).prefix { $0 == $1 }.count
+        return Edit(deleteCount: deleteCount - shared, insert: String(insert.dropFirst(shared)), repostKey: repostKey)
+    }
 }
 
 /// Follows what is being typed, one key at a time, and decides when to correct or suggest.
@@ -76,15 +85,59 @@ public final class TypingSession {
     public var lazySuggestions = false
     private var lastCorrection: (original: String, replacement: String, delimiter: String, shortcut: Bool)?
     /// Everything typed since the last whitespace, punctuation included, for matching shortcut keys.
-    private var rawToken = ""
+    private var rawToken = "" {
+        didSet {
+            // How much of it came from keys pressed here. One more character is a key; one fewer is Backspace;
+            // anything else is the session putting back what was typed before (an undo of its own change).
+            if rawToken.isEmpty { rawTyped = 0 }
+            else if rawToken.count == oldValue.count + 1, rawToken.hasPrefix(oldValue) { rawTyped += 1 }
+            else if rawToken.count < oldValue.count, oldValue.hasPrefix(rawToken) {
+                // Backspace takes typed characters off the end first: what is left of them, never more.
+                rawTyped = max(0, rawTyped - (oldValue.count - rawToken.count))
+            }
+            else { rawTyped = rawToken.count }
+        }
+    }
+    /// The number of characters of `rawToken` typed here. A shortcut is expanded only when all of its key was:
+    /// text that was already in the field (a page can put it there) never sets one off.
+    private var rawTyped = 0
     /// A finished word typed here that the user has gone back into with Backspace, and the word typed here just
     /// before it (or the start of a sentence). If they turn "kalendr" into "calendar" and finish it, that repair
     /// is learned. Dropped at the next whitespace or punctuation, on deleting past the word's start, and whenever
     /// the caret or focus moves.
     private var reworked: (typed: String, prev: String)?
+    /// A fix that has just been undone, while it is not yet clear what the user meant by that: whether they leave
+    /// the word as they typed it (a rejection), put the fix back themselves, or were only deleting on their way
+    /// to writing something else. See "What the user does with a fix" in Engine.swift.
+    private struct Undone {
+        let typed: String
+        let replacement: String
+        /// A word of `typed` that has a repair the user taught, which the fix may have used ("an kalendr").
+        let own: String?
+        /// The caret is back in the word (they deleted the space after it), and letters of it have changed.
+        /// The words before it, and whether putting it back counted it as a word they use.
+        var left: [String] = []
+        var learned = false
+        var reopened = false
+        var edited = false
+        /// The field is about to be read again after that Backspace: a `reset()` on the way decides nothing.
+        var awaitingSeed = false
+    }
+    private var undone: Undone?
+    /// The app's own undo or redo key was pressed while a fix (or its undoing) was the last thing done: the next
+    /// reading of the field shows which of the two now stands there.
+    private var appUndoWatch: (typed: String, replacement: String, wasUndone: Bool)?
+    /// The fix the app's undo key last acted on, while nothing has been typed since (undo, redo, undo...).
+    private var appUndoRecent: (typed: String, replacement: String)?
     /// The word that was finished by a semicolon, while the next word is being typed right after it.
     private var semicolonStem: String?
     private var semicolonTail = ""
+    /// The key that finished it: a semicolon, or a comma (which sits below the apostrophe's row and is hit for it too).
+    private var semicolonKey: Character = ";"
+    /// The word before that key as it was typed (it may have been corrected at the key), and the words before
+    /// it then (a full stop starts the sentence afresh).
+    private var semicolonTyped = ""
+    private var semicolonContext: [String] = []
     /// Set when a correction changed the text inside the current token; cleared at the next whitespace.
     private var rawTokenBroken = false
 
@@ -167,6 +220,117 @@ public final class TypingSession {
 
     /// Caret moved, focus changed, or a shortcut ran: forget everything.
     public func reset() {
+        // An undone fix left behind as it was is a rejection; one they had begun to rewrite says nothing.
+        if let u = undone, !u.awaitingSeed {
+            if u.reopened && u.edited { dropUndone(restored: false) } else { settleUndone() }
+        }
+        resetState()
+    }
+
+    /// Everything learned was just erased: forget this session too, without settling a pending undo, which
+    /// would write the word whose fix was undone straight back.
+    public func forgetEverything() {
+        undone = nil
+        appUndoWatch = nil
+        appUndoRecent = nil
+        engine.forgetSession()
+        // The list of recent corrections holds words they typed: gone too, so none can be learned back from it.
+        history = []
+        historyVersion += 1
+        resetState()
+    }
+
+    private func lastWord(_ text: String) -> String { normalize(String(text.split(separator: " ").last ?? "")) }
+
+    /// A fix was undone (by Backspace here, or by the app's own undo). It is not made again for now; what the
+    /// undo meant is decided by what they do next.
+    private func noteUndone(typed: String, replacement: String, count: Bool = true) {
+        settleUndone()
+        let last = String(typed.split(separator: " ").last ?? "")
+        let own = last != typed && engine.hasOwnFix(last) ? last : nil
+        if count {
+            engine.undone(word: typed)
+            if let own { engine.undone(word: own) }
+        }
+        if learningEnabled { undone = Undone(typed: typed, replacement: replacement, own: own) }
+    }
+
+    /// The undo stands.
+    private func settleUndone() {
+        guard let u = undone else { return }
+        undone = nil
+        engine.rejected(word: u.typed)
+        if let own = u.own { engine.rejected(word: own) }
+    }
+
+    /// The undo does not stand: they put the fix back (`restored`), or it was no judgement of the fix at all.
+    private func dropUndone(restored: Bool) {
+        guard let u = undone else { return }
+        undone = nil
+        for word in [u.typed, u.own].compactMap({ $0 }) {
+            if restored { engine.restored(word: word) } else { engine.dismissed(word: word) }
+        }
+    }
+
+    /// They typed on. An undone fix left as it was is a rejection; a fix left standing is accepted.
+    private func movedOn() {
+        appUndoRecent = nil
+        if let u = undone, !u.reopened { settleUndone() }
+        if let lc = lastCorrection, !lc.shortcut, learningEnabled { engine.accepted(word: lc.original) }
+    }
+
+    /// Command-Z or Command-Shift-Z is about to reach the app. If a fix was the last thing done here, the app may
+    /// undo it (or redo it); the next reading of the field tells. Call before `reset()`.
+    public func appUndo() {
+        if let u = undone {
+            appUndoWatch = (u.typed, u.replacement, true)
+            undone = nil   // decided when the field has been read
+        } else if let lc = lastCorrection, !lc.shortcut, lc.replacement.lowercased() != lc.original.lowercased() {
+            appUndoWatch = (lc.original, lc.replacement, false)
+        } else if let recent = appUndoRecent {
+            appUndoWatch = (recent.typed, recent.replacement, false)
+        } else if let id = latestRevertible, let entry = history.first(where: { $0.id == id }) {
+            appUndoWatch = (entry.original, entry.replacement, false)
+        }
+    }
+
+    /// After the app's undo or redo: which of the two words now stands before the caret.
+    private func resolveAppUndo(_ text: String?) {
+        guard let watch = appUndoWatch else { return }
+        appUndoWatch = nil
+        appUndoRecent = (watch.typed, watch.replacement)
+        func dismiss() {
+            guard watch.wasUndone else { return }
+            engine.dismissed(word: watch.typed)
+        }
+        guard let text else { return dismiss() }
+        let shown = String(text.reversed().drop { $0.isWhitespace || TypingSession.closers.contains($0) }.reversed())
+            .replacingOccurrences(of: "\u{2019}", with: "'")
+        func ends(with word: String) -> Bool {
+            guard shown.hasSuffix(word) else { return false }
+            let before = shown.dropLast(word.count).last
+            return before == nil || !(before!.isLetter || before! == "'")
+        }
+        let original = ends(with: watch.typed), fixed = ends(with: watch.replacement)
+        if original, !fixed || watch.typed.count > watch.replacement.count {
+            // The app took the fix back. Not made again for now; what they type next says whether it stands.
+            noteUndone(typed: watch.typed, replacement: watch.replacement, count: !watch.wasUndone)
+            // The fix was learned as a use of the word it put in; that use was never theirs. (The words before
+            // it are gone by now, so only the word itself is taken back: a phrase is saved only with its words.)
+            if !watch.wasUndone, learningEnabled {
+                for w in watch.replacement.split(separator: " ") { engine.unlearn(word: String(w), context: []) }
+            }
+            if undone != nil, !dirty, normalize(word) == lastWord(watch.typed) { undone?.reopened = true }
+            refresh()   // what was worked out for the word before it was held no longer applies
+        } else if fixed, watch.wasUndone {
+            // Redo: the fix is back, by their own choice.
+            engine.restored(word: watch.typed)
+        } else {
+            dismiss()
+        }
+    }
+
+    private func resetState() {
         reworked = nil
         word = ""
         wordFromField = false
@@ -194,8 +358,33 @@ public final class TypingSession {
     /// Re-establishes state from the text before the caret, or (nil) from nothing at all,
     /// in which case the session stays hands-off until the next whitespace.
     public func seed(textBeforeCaret: String?) {
-        reset()
+        let typed = rawToken, typedCount = rawTyped   // what the keys here typed, for shortcut keys
+        // (An undone fix whose word they have just stepped back into is carried across this reading.)
+        if undone?.awaitingSeed == true { resetState() } else { reset() }
         needsSeed = false
+        defer {
+            if var u = undone, u.awaitingSeed {
+                u.awaitingSeed = false
+                u.reopened = true
+                // Still the word as they typed it, caret right after it: wait and see. Anything else: it stood.
+                if textBeforeCaret == nil || dirty || normalize(word) != lastWord(u.typed) {
+                    undone = u
+                    settleUndone()
+                } else {
+                    // The word is open again, so its use is taken back; whatever is finished here is counted then.
+                    if u.learned {
+                        var before = u.left
+                        for part in u.typed.split(separator: " ") {
+                            engine.unlearn(word: String(part), context: before)
+                            before.append(normalize(String(part)))
+                        }
+                        u.learned = false
+                    }
+                    undone = u
+                }
+            }
+            resolveAppUndo(textBeforeCaret)
+        }
         guard let text = textBeforeCaret else {
             dirty = true
             return
@@ -208,6 +397,8 @@ public final class TypingSession {
             before = tail[..<i]
         }
         rawToken = token.count <= 64 ? String(token) : ""
+        // Read from the field: only what the keys here are known to have typed counts as typed.
+        rawTyped = rawToken == typed ? typedCount : 0
         rawTokenBroken = false
         while let f = token.first, TypingSession.openers.contains(f) { token = token.dropFirst() }
         if token.isEmpty {
@@ -238,6 +429,8 @@ public final class TypingSession {
 
     /// A letter or in-word apostrophe (`.word`), or any other non-delimiter character (`.other`).
     public func character(_ ch: Character) {
+        movedOn()
+        if undone?.reopened == true { undone?.edited = true }
         wordFromField = false
         lastCorrection = nil
         extraSpaceDropped = false
@@ -272,12 +465,6 @@ public final class TypingSession {
 
     /// Space, newline or closing punctuation. A non-nil result must be applied instead of the key itself.
     public func delimiter(_ ch: Character) -> Edit? {
-        // A repair ends here, whether or not a word was finished to complete it.
-        let repairing = reworked
-        reworked = nil
-        let stemBeforeSemicolon = semicolonStem, lettersAfter = semicolonTail
-        semicolonStem = nil   // set again below if this delimiter is itself a semicolon
-        semicolonTail = ""
         // A second space after a word that hardly ever ends a sentence ("want to  keep") is a slip of the thumb.
         // It is dropped before anything else is touched, so the session stays exactly as it was after the
         // first space (Backspace still undoes a correction, "to  to" is still seen as a repeat). Once only:
@@ -287,13 +474,32 @@ public final class TypingSession {
             extraSpaceDropped = true
             return Edit(deleteCount: 0, insert: "", repostKey: false)
         }
+        // A repair ends here, whether or not a word was finished to complete it.
+        let repairing = reworked
+        reworked = nil
+        movedOn()
+        if let u = undone, u.reopened {
+            // They stepped back into the word whose fix was undone, and now finish a word there.
+            let now = normalize(word)
+            if dirty || word.isEmpty { dropUndone(restored: false) }
+            else if now == lastWord(u.typed) {                                      // as they typed it: it stands
+                settleUndone()
+                wordFromField = false   // and is a word they use, typed here
+            }
+            else if now == lastWord(u.replacement) { dropUndone(restored: true) }  // the fix, by their own hand
+            else { dropUndone(restored: false) }                                   // something else: judged afresh
+        }
+        let stemBeforeSemicolon = semicolonStem, lettersAfter = semicolonTail
+        semicolonStem = nil   // set again below if this delimiter is itself a semicolon
+        semicolonTail = ""
         let droppedBefore = extraSpaceDropped
         extraSpaceDropped = false
         var edit: Edit?
         let isSpace = ch == " " || ch == "\t"
         doubleSpaceCandidate = nil
         if let e = expandShortcut(before: ch) { return e }
-        let lead = rawTokenBroken || !rawToken.hasSuffix(word) ? nil : String(rawToken.dropLast(word.count))
+        // (Kept only if every character of it was typed here: what a field supplied is never given back as typed.)
+        let lead = rawTokenBroken || rawTyped != rawToken.count || !rawToken.hasSuffix(word) ? nil : String(rawToken.dropLast(word.count))
         if ch.isWhitespace {
             rawToken = ""
             rawTokenBroken = false
@@ -322,17 +528,31 @@ public final class TypingSession {
         var committed: String?
         // The semicolon sits next to the apostrophe and is often hit in its place: "don;t", "i;m". When the word
         // before a semicolon and the letters typed straight after it, joined by an apostrophe, make a known
-        // word, that is what was meant. (Not if the user has undone it before.)
-        if word.isEmpty, dirty, autocorrectEnabled, let stem = stemBeforeSemicolon, !lettersAfter.isEmpty,
-           !engine.user.keep.contains(normalize(stem + ";" + lettersAfter)),
-           engine.lexicon.contains(normalize(stem + "'" + lettersAfter)) {
-            let typed = stem + ";" + lettersAfter
+        // word, that is what was meant: so is a known word and its "s" ("amy;s"), and the same with a comma
+        // ("don,t"). (Not if the user has undone it before.)
+        let key = String(semicolonKey)
+        // (And not in a list written without spaces, "red,s,blue": there the key is what it says.)
+        let keySlip = word.isEmpty && dirty && autocorrectEnabled && !lettersAfter.isEmpty && String(ch) != key
+        var mendedSlip: String?
+        if keySlip, let stem = stemBeforeSemicolon, !engine.leftAlone(normalize(stem + key + lettersAfter)) {
+            if semicolonKey != ".", engine.lexicon.contains(normalize(stem + "'" + lettersAfter))
+                || (lettersAfter == "s" && stem.count >= 3 && !stem.hasSuffix("s") && engine.isKnown(normalize(stem))
+                    // (unless the key was a slip for the letter beside it: "fee;s" is "feels", "see,s" is "seems")
+                    && !engine.isKnown(normalize(stem + (semicolonKey == ";" ? "l" : "m") + "s"))) {
+                mendedSlip = stem + "'" + lettersAfter
+            } else {
+                mendedSlip = keyInsideWord(stem: semicolonTyped, key: semicolonKey, tail: lettersAfter)
+            }
+        }
+        if let stem = stemBeforeSemicolon, let slip = mendedSlip {
+            let typed = stem + key + lettersAfter
+            context = semicolonContext
             if !context.isEmpty { context.removeLast() } // the stem, counted as a word at the semicolon
-            let mended = engine.autocorrection(for: stem + "'" + lettersAfter, context: context) ?? stem + "'" + lettersAfter
+            let mended = engine.autocorrection(for: slip, context: context) ?? slip
             docRemove(typed.count)
             record(original: typed, replacement: mended, typed: typed, start: doc.count)
             doc += mended
-            edit = Edit(deleteCount: typed.count, insert: mended, repostKey: true)
+            edit = Edit(deleteCount: typed.count, insert: mended, repostKey: true).sparing(typed)
             if !ch.isNewline { lastCorrection = (typed, mended, String(ch), false) }
             // The stem was learned as a word at the semicolon; it is the whole word that was typed.
             // (A stem that was only read from the field was not learned, so there is nothing of it to take back.)
@@ -355,7 +575,7 @@ public final class TypingSession {
                 // Spelling: normally already worked out while the word was being typed.
                 // Before a semicolon, a stem that only exists with an apostrophe ("couldn", "didn") is left alone:
                 // the semicolon may be a slip for the apostrophe, settled when the next word is finished.
-                let awaitsApostrophe = ch == ";" && engine.startsContraction(word) && !engine.isKnown(normalize(word))
+                let awaitsApostrophe = (ch == ";" || ch == ",") && engine.startsContraction(word) && !engine.isKnown(normalize(word))
                 if !awaitsApostrophe {
                     let fix = analysed ? pendingFix : engine.autocorrection(for: word, context: context)
                     // On Return, which may send the text, a fix the user taught it could not be undone: leave
@@ -381,6 +601,8 @@ public final class TypingSession {
             }
             if final != word || replacedPrevious {
                 edit = Edit(deleteCount: deleteCount, insert: final, repostKey: true)
+                // (Not for a two-word fix: what stands between the two words in the field may be a tab.)
+                if !replacedPrevious { edit = edit?.sparing(original) }
                 // The text before the caret no longer matches the keys typed, so nothing up to the next space
                 // can be a shortcut ("dont,x" after "dont" became "don't").
                 if !ch.isWhitespace {
@@ -418,7 +640,12 @@ public final class TypingSession {
         }
 
         // Remembered only for the very next word, typed straight after the semicolon.
-        semicolonStem = ch == ";" ? committed : nil
+        // (After a fix of two words, "a apple" -> "an apple", only the last of them is the stem.)
+        let stemCommitted = committed.flatMap { $0.split(separator: " ").last.map(String.init) }
+        semicolonStem = ch == ";" || ch == "," || ch == "." ? stemCommitted : nil
+        semicolonKey = ch
+        semicolonTyped = word.isEmpty ? stemCommitted ?? "" : word
+        semicolonContext = context
 
         word = ""
         wordStart = nil
@@ -465,9 +692,36 @@ public final class TypingSession {
         return edit
     }
 
+    /// A key beside a letter, or one hit on the way to the next, inside a word: "p;ease", "probab;y",
+    /// "email.s", "befor.e". The word without it, or with the letter beside it, when that is a word of some
+    /// length the typed halves are not.
+    private func keyInsideWord(stem: String, key: Character, tail: String) -> String? {
+        guard stem.allSatisfy(\.isLetter), tail.allSatisfy(\.isLowercase) else { return nil }
+        // A file or folder name: "merge.d", "main.c", "notes.m".
+        if key == ".", tail.count == 1, "dhcmoar".contains(tail) { return nil }
+        let lowStem = normalize(stem)
+        // Two words with the space missing ("it;then", "some.one") are left as they are.
+        if engine.isKnown(lowStem), tail.count >= 2, engine.isKnown(tail) { return nil }
+        let beside: [Character: String] = [";": "lp", ",": "mk", ".": "l"]
+        var best: (word: String, p: Float)?
+        for letter in [""] + (beside[key] ?? "").map(String.init) {
+            let whole = stem + letter + tail
+            let low = normalize(whole)
+            guard low.count >= 5, engine.lexicon.contains(low) else { continue }
+            let p = engine.probability(low, context: [])
+            if best == nil || p > best!.p { best = (whole, p) }
+        }
+        if let best { return best.word }
+        // Otherwise a slip in the word as well: what it would be corrected to without the key.
+        let joined = stem + tail
+        guard joined.count >= 5, !engine.isKnown(normalize(joined)),
+              let fix = engine.autocorrection(for: joined, context: []), !fix.contains(" ") else { return nil }
+        return fix
+    }
+
     /// A shortcut key just finished: replace it with its text, then deliver the key that ended it.
     private func expandShortcut(before ch: Character) -> Edit? {
-        guard !shortcuts.isEmpty, !rawToken.isEmpty, var text = shortcuts[rawToken] else { return nil }
+        guard !shortcuts.isEmpty, !rawToken.isEmpty, rawTyped == rawToken.count, var text = shortcuts[rawToken] else { return nil }
         if !multiline {
             // Every kind of line break, so nothing in a shortcut can submit a one-line field.
             text = String(text.map { $0.isNewline ? " " : $0 })
@@ -521,20 +775,17 @@ public final class TypingSession {
             context = []
             dirty = true
             rawToken = lc.delimiter.first?.isWhitespace == true ? "" : lc.original + lc.delimiter
+            rawTyped = 0   // put back by an undo, not typed afresh: no shortcut key is made of it
             return Edit(deleteCount: lc.replacement.count + lc.delimiter.count,
-                        insert: lc.original + lc.delimiter, repostKey: false)
+                        insert: lc.original + lc.delimiter, repostKey: false).sparing(lc.replacement + lc.delimiter)
         }
         if let lc = lastCorrection, word.isEmpty {
             lastCorrection = nil
             // Undoing a mere capital says nothing about the spelling, so the word is not frozen as typed.
             let onlyCapital = lc.replacement.lowercased() == lc.original.lowercased()
-            if learningEnabled, !onlyCapital {
-                engine.keep(word: lc.original)
-                // A two-word fix ("an kalendr" -> "a calendar") may have spelled its second word the user's way.
-                if let typed = lc.original.split(separator: " ").last, typed != Substring(lc.original) {
-                    engine.forgetOwnFix(String(typed))
-                }
-            }
+            // One undo decides nothing for good (it may be a slip of the hand, or the first Backspace of many):
+            // the fix is not made again for now, and what they do next says what the undo meant.
+            let fromField = lastCommitFromField
             if let i = history.lastIndex(where: { $0.replacement == lc.replacement && $0.original == lc.original }) {
                 history.remove(at: i)
                 historyVersion &+= 1
@@ -552,7 +803,14 @@ public final class TypingSession {
             }
             // A word that was only read from the field stays unlearned when its correction is undone.
             wordFromField = lastCommitFromField
+            let left = context
+            // (Counted before the word is held: what stands after an undo is a use of it, like any other.)
             commit(lc.original)
+            if !onlyCapital {
+                noteUndone(typed: lc.original, replacement: lc.replacement)
+                undone?.left = left
+                undone?.learned = learningEnabled && !fromField
+            }
             dirty = lc.delimiter != " "
             afterSpace = lc.delimiter == " "
             // Only the capital changes, so the word stays where it is, open to Backspace like any other.
@@ -567,9 +825,22 @@ public final class TypingSession {
             }
             refresh()
             return Edit(deleteCount: lc.replacement.count + lc.delimiter.count,
-                        insert: lc.original + lc.delimiter, repostKey: false)
+                        insert: lc.original + lc.delimiter, repostKey: false).sparing(lc.replacement + lc.delimiter)
         }
         lastCorrection = nil
+        if var u = undone {
+            if !u.reopened {
+                // Deleting the space after the word whose fix was undone: stepping back into it.
+                u.reopened = true
+                u.awaitingSeed = true
+                undone = u
+            } else if word.isEmpty {
+                dropUndone(restored: false)   // deleted the whole word and more: they were clearing, not judging
+            } else {
+                u.edited = true
+                undone = u
+            }
+        }
         if !rawToken.isEmpty { rawToken.removeLast() }
         if word.isEmpty { reworked = nil }   // deleting past the start of the word: not a repair of it
         if !word.isEmpty {
@@ -653,6 +924,8 @@ public final class TypingSession {
         public let deleteCount: Int
         public let insert: String
         public let tail: String
+        /// How many letters at the start of the old text and of `insert` are the same, and so need not be typed again.
+        public var shared = 0
 
         /// Whether the change can be made by deleting back to it and typing the rest again, so the caret
         /// never has to travel. Only for a short stretch of plain text on one line: typing anything else
@@ -670,6 +943,9 @@ public final class TypingSession {
     public var pendingRetroTail: String? {
         retroPending != nil && !retroConfirmed ? String(doc.suffix(100)) : nil
     }
+
+    /// A revision has been checked against the field and waits for the next key.
+    public var retroIsConfirmed: Bool { retroConfirmed && retroPending != nil }
 
     /// The caller compared `pendingRetroTail` with the real field.
     public func confirmRetro(matches: Bool) {
@@ -707,7 +983,17 @@ public final class TypingSession {
             context[slot] = normalize(pending.text)
         }
         if after == 0, spaceRun == 1 { prevRaw = pending.text }
-        return RetroFix(back: back, deleteCount: span.text.count, insert: pending.text, tail: String(chars[end...]))
+        return RetroFix(back: back, deleteCount: span.text.count, insert: pending.text, tail: String(chars[end...]),
+                        shared: zip(span.text, pending.text).prefix { $0 == $1 }.count)
+    }
+
+    /// The words of the sentence that stand before `start`, as they are in the field, for the reader of sentences.
+    private func sentence(before start: Int, in chars: [Character]) -> [String] {
+        var from = min(start, chars.count)
+        while from > 0, start - from < 300, !".!?\n".contains(chars[from - 1]) { from -= 1 }
+        let edges = CharacterSet.punctuationCharacters.subtracting(CharacterSet(charactersIn: "'"))
+        return String(chars[from..<min(start, chars.count)]).split(whereSeparator: \.isWhitespace)
+            .map { $0.trimmingCharacters(in: edges) }.filter { !$0.isEmpty }
     }
 
     /// Re-examines the last few finished words in the light of what followed them.
@@ -731,7 +1017,8 @@ public final class TypingSession {
             let right = following(i)
             guard span.looks < right.count, !right.isEmpty, doc.count - (span.start + span.text.count) <= 60 else { continue }
             spans[i].looks = right.count
-            if let better = engine.reconsider(typed: span.typed, current: span.text, left: span.left, right: right),
+            if let better = engine.reconsider(typed: span.typed, current: span.text, left: span.left, right: right,
+                                              before: engine.reader == nil ? nil : sentence(before: span.start, in: chars)),
                better != span.text {
                 retroPending = (i, better)
                 retroConfirmed = false
@@ -811,11 +1098,11 @@ public final class TypingSession {
         guard let index = found else { return nil }
         let inReach = revertTail(history[index].id) != nil
         let entry = history[index]
-        if learningEnabled {
-            engine.keep(word: entry.typed)
-            if let typed = entry.typed.split(separator: " ").last, typed != Substring(entry.typed) {
-                engine.forgetOwnFix(String(typed))
-            }
+        // Changed back from the menu or with the key: an undo they then leave behind, so it stands at once.
+        // (Once what stands there has been counted, as below.)
+        defer {
+            noteUndone(typed: entry.typed, replacement: entry.replacement)
+            settleUndone()
         }
         history.remove(at: index)
         historyVersion &+= 1
@@ -849,7 +1136,8 @@ public final class TypingSession {
         }
         shiftHistory(after: start, by: delta, replacing: nil)
         let back = doc.count - (start + entry.original.count)
-        return RetroFix(back: back, deleteCount: entry.replacement.count, insert: entry.original, tail: String(doc.suffix(back)))
+        return RetroFix(back: back, deleteCount: entry.replacement.count, insert: entry.original, tail: String(doc.suffix(back)),
+                        shared: zip(entry.replacement, entry.original).prefix { $0 == $1 }.count)
     }
 
     private func clearRun() {
