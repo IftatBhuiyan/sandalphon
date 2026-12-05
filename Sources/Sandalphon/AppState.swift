@@ -39,6 +39,10 @@ final class AppState: ObservableObject {
     @Published var launchAtLogin = false
     @Published var learnedWords = 0
     @Published var pane: Pane = .overview
+    /// The shape the user pulled the skill map to and how far Sandalphon has got towards it (the Style page). A
+    /// few small values in the app's settings: two places on a grid, a pace and a count of fixes. No word and
+    /// no time is part of it.
+    @Published var lean = Lean()
 
     /// Checks GitHub for new releases. Only started in a real app bundle with a feed configured.
     let updater: SPUStandardUpdaterController? = Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") != nil
@@ -56,6 +60,10 @@ final class AppState: ObservableObject {
     lazy var controller: Controller = {
         let c = Controller(panel: panel)
         c.onHistory = { [weak self] list in self?.corrections = list }
+        c.onLean = { [weak self] lean in
+            self?.lean = lean
+            self?.saveLean()
+        }
         return c
     }()
     private var tapRunning = false
@@ -97,8 +105,13 @@ final class AppState: ObservableObject {
         settings.doubleSpacePeriod = defaults.bool(forKey: "doubleSpacePeriod")
         settings.retro = defaults.bool(forKey: "retro")
         settings.shimmer = defaults.bool(forKey: "shimmer")
-        // Only ever one of the measured leanings: anything else stored under this key reads as balanced.
-        settings.steering = Steering(name: defaults.string(forKey: "steering"))
+        // The lean: where it is heading, where it is, a pace and a count. Anything out of range is brought back.
+        lean = Lean(target: Steering(typos: defaults.integer(forKey: "leanTargetTypos"), words: defaults.integer(forKey: "leanTargetWords")),
+                    position: Steering(typos: defaults.integer(forKey: "leanTypos"), words: defaults.integer(forKey: "leanWords")),
+                    pace: Lean.Pace(rawValue: defaults.string(forKey: "leanPace") ?? "") ?? .standard,
+                    points: defaults.integer(forKey: "leanPoints"))
+        settings.target = lean.target
+        settings.pace = lean.pace
         if let list = defaults.stringArray(forKey: "excluded") { settings.excluded = Set(list) }
         automaticUpdates = updater?.updater.automaticallyChecksForUpdates ?? false
         if !preview { refresh() }
@@ -122,6 +135,7 @@ final class AppState: ObservableObject {
     private func startTap() {
         guard controller.start() else { return }
         tapRunning = true
+        controller.restore(lean: lean)
         pushSettings()
         guard !engineLoading else { return }
         engineLoading = true
@@ -169,7 +183,9 @@ final class AppState: ObservableObject {
         defaults.set(settings.doubleSpacePeriod, forKey: "doubleSpacePeriod")
         defaults.set(settings.retro, forKey: "retro")
         defaults.set(settings.shimmer, forKey: "shimmer")
-        defaults.set(settings.steering.name, forKey: "steering")
+        // Shown at once; the controller's own copy, which also moves with use, follows and is the one saved.
+        lean.choose(target: settings.target, pace: settings.pace)
+        saveLean()
         defaults.set(Array(settings.excluded), forKey: "excluded")
         pushSettings()
     }
@@ -278,6 +294,23 @@ final class AppState: ObservableObject {
     var versionText: String {
         let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
         return "Version \(v)"
+    }
+
+    private func saveLean() {
+        defaults.set(lean.target.typos, forKey: "leanTargetTypos")
+        defaults.set(lean.target.words, forKey: "leanTargetWords")
+        defaults.set(lean.position.typos, forKey: "leanTypos")
+        defaults.set(lean.position.words, forKey: "leanWords")
+        defaults.set(lean.pace.rawValue, forKey: "leanPace")
+        defaults.set(lean.points, forKey: "leanPoints")
+    }
+
+    /// Balanced at once, and nothing to lean towards: the way out for someone who has had enough of it.
+    func backToBalanced() {
+        update { $0.target = .balanced }
+        lean.startOver()
+        saveLean()
+        controller.startLeanOver()
     }
 
     func forgetLearned() {

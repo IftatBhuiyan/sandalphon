@@ -7,12 +7,14 @@ All notable changes to Sandalphon are recorded here. The format follows
 ## [Unreleased]
 
 ### Added
-- **Style: a skill map, and a way to lean it.** Settings › Style draws six things Sandalphon can be good at
-  (typos, messy words, wrong words, a light touch, unusual words, names) and lets you lean it one of three
-  ways, Chill, Standard or Aggressive: fix more typos, catch more wrong words, or leave more alone. Each
-  choice is a fixed set of thresholds measured on real typing before the release, so the map shows what it
-  gains and what it gives up; point at a corner for the figures. Balanced is the app as it was. The map is
-  drawn from figures that come with the app: nothing you type is counted for it.
+- **Style: a skill map you pull into shape, and Sandalphon leans that way as you use it.** Settings › Style
+  draws six things it can be good at (typos, messy words, wrong words, a light touch, unusual words, names).
+  Drag any corner, or several, to the shape you want; the others give way, because nothing is best at
+  everything, and each corner shows how far it can really go. Pick a pace (Chill, Standard or Aggressive) and
+  it leans towards your shape a step at a time: further as its fixes are kept, back when you undo them, so it
+  settles where you are comfortable. Every step is one of 49 fixed sets of thresholds measured on real typing
+  before the release. Balanced is the app as it was. The map's figures come with the app; to lean, it counts
+  fixes made and undone, never a word.
 
 ### Changed
 - **A smaller, plainer settings window.** Tabs along the top, short labels with an example under each switch,

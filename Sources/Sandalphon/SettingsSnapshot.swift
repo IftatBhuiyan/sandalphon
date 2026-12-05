@@ -46,8 +46,15 @@ enum SettingsSnapshot {
         state.systemAutocorrectOff = state.trusted
         state.launchAtLogin = state.trusted
         state.learnedWords = 1284
-        // --steer NAME and --hover SKILL: the Style page with a leaning chosen, and with a corner pointed at.
-        if let i = arguments.firstIndex(of: "--steer"), i + 1 < arguments.count { state.settings.steering = Steering(name: arguments[i + 1]) }
+        // --at NAME --target NAME [--pace PACE] and --hover SKILL: the Style page part of the way to a shape
+        // ("t1w0" on the way to "t3w-2"), and with a corner pointed at.
+        func named(_ option: String) -> String? { arguments.firstIndex(of: option).flatMap { $0 + 1 < arguments.count ? arguments[$0 + 1] : nil } }
+        if let target = named("--target") {
+            let pace = named("--pace").flatMap(Lean.Pace.init(rawValue:)) ?? .standard
+            state.lean = Lean(target: Steering(name: target), position: Steering(name: named("--at")), pace: pace, points: pace.stepPoints / 2)
+            state.settings.target = state.lean.target
+            state.settings.pace = pace
+        }
         if let i = arguments.firstIndex(of: "--hover"), i + 1 < arguments.count { StylePane.previewHover = SkillMap.Skill(rawValue: arguments[i + 1]) }
         var height: CGFloat = MainView.height
         if let i = arguments.firstIndex(of: "--height"), i + 1 < arguments.count,

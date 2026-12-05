@@ -164,6 +164,9 @@ public final class TypingSession {
     public private(set) var history: [Correction] = []
     /// Bumped whenever `history` changes, so a host can tell cheaply when to refresh a copy.
     public private(set) var historyVersion = 0
+    /// How many fixes this session has made, and how many of them the user undid: two counts, for `Lean`.
+    public private(set) var fixesMade = 0
+    public private(set) var fixesUndone = 0
     public static let historyLimit = 10
     /// How far back from the caret a correction can still be changed in place. Everything from the word to the
     /// caret is checked against the field first, and Accessibility only reports about 160 characters.
@@ -249,6 +252,7 @@ public final class TypingSession {
         let last = String(typed.split(separator: " ").last ?? "")
         let own = last != typed && engine.hasOwnFix(last) ? last : nil
         if count {
+            fixesUndone += 1
             engine.undone(word: typed)
             if let own { engine.undone(word: own) }
         }
@@ -1046,6 +1050,7 @@ public final class TypingSession {
         }
         history.append(Correction(id: nextCorrectionID, original: original, replacement: replacement, typed: typed, start: start))
         nextCorrectionID += 1
+        fixesMade += 1
         if history.count > TypingSession.historyLimit { history.removeFirst(history.count - TypingSession.historyLimit) }
         historyVersion &+= 1
     }

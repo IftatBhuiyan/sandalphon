@@ -22,8 +22,10 @@ struct Settings {
     var retro = true
     /// Light sweeps through the letters of a word changed behind the caret.
     var shimmer = true
-    /// Which way the corrections lean (the Style page). One of a few measured sets of thresholds.
-    var steering = Steering.balanced
+    /// The shape the user pulled the map to, and how eagerly to get there (the Style page). How far it has
+    /// got is the controller's to keep.
+    var target = Steering.balanced
+    var pace = Lean.Pace.standard
     var excluded: Set<String> = Settings.defaultExcluded
 
     /// Terminals, code editors and password managers: prose correction does more harm than good there.
@@ -67,6 +69,11 @@ final class Controller {
     private var shortcuts: [String: String] = [:]
     /// Receives a copy of the recent corrections (main thread) whenever they change. Memory only.
     var onHistory: (([TypingSession.Correction]) -> Void)?
+    /// How far Sandalphon has leaned the way the user chose. It moves here, on the key thread, as fixes are made
+    /// and undone; `onLean` receives a copy (main thread) to show and to save. Counts only, never a word.
+    private var lean = Lean()
+    private var fixesCounted = (made: 0, undone: 0)
+    var onLean: ((Lean) -> Void)?
     private var historyVersionSent = -1
     /// We started typing without knowing what is in the field; keep trying to find out between keys.
     private var blind = false
@@ -203,6 +210,10 @@ final class Controller {
             guard let url = self.userModelURL, let s = self.session else { return DispatchQueue.main.async { done(false) } }
             s.forgetEverything()
             s.engine.user.clear()
+            // How far it has leaned came from their typing too.
+            self.lean.startOver()
+            s.engine.steer(self.lean.position)
+            self.reportLean()
             let empty = s.engine.user.takeUnsaved()
             self.caretMoved()   // also takes the recent corrections off the menu
             // On the same queue as every other write, so an older copy can never land after this one.
@@ -233,7 +244,10 @@ final class Controller {
         session?.doubleSpacePeriod = settings.doubleSpacePeriod
         session?.retroEnabled = settings.retro
         session?.engine.capitalizeNames = settings.capitalizeNames
-        session?.engine.steer(settings.steering)
+        let before = lean
+        lean.choose(target: settings.target, pace: settings.pace)
+        session?.engine.steer(lean.position)
+        if lean != before { reportLean() }
     }
 
     private var active: Bool { settings.enabled && !appExcluded && session != nil }
@@ -593,7 +607,43 @@ final class Controller {
     // MARK: - Undo from anywhere
 
     /// Hands the main thread a copy of the recent corrections if they changed.
+    /// Takes the fixes made and undone since the last look into the lean, and moves the engine if that is a step.
+    private func advanceLean() {
+        guard let session else { return }
+        let made = session.fixesMade - fixesCounted.made, undone = session.fixesUndone - fixesCounted.undone
+        guard made > 0 || undone > 0 else { return }
+        fixesCounted = (session.fixesMade, session.fixesUndone)
+        let before = lean
+        for _ in 0..<min(made, 50) { lean.fixMade() }
+        for _ in 0..<min(undone, 50) { lean.fixUndone() }
+        if lean.position != before.position { session.engine.steer(lean.position) }
+        if lean != before { reportLean() }
+    }
+
+    private func reportLean() {
+        let copy = lean
+        DispatchQueue.main.async { self.onLean?(copy) }
+    }
+
+    /// At launch: carries on from where the lean had got to.
+    func restore(lean: Lean) {
+        onKeyThread {
+            self.lean = lean
+            self.session?.engine.steer(lean.position)
+        }
+    }
+
+    /// Back to balanced, to lean towards the same shape afresh.
+    func startLeanOver() {
+        onKeyThread {
+            self.lean.startOver()
+            self.session?.engine.steer(self.lean.position)
+            self.reportLean()
+        }
+    }
+
     private func publishHistory() {
+        advanceLean()
         guard let session, let onHistory else { return }
         // Entries also drop out of reach as typing goes on, so that counts as a change too.
         let reachable = session.revertibleIDs()

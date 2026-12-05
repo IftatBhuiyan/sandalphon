@@ -1,18 +1,20 @@
 #!/bin/bash
-# Measures every leaning a user can choose (Sources/TypeEngine/Steering.swift) and writes the figures the skill
+# Measures every square of the grid Sandalphon can lean over (Sources/TypeEngine/Steering.swift) and writes the figures the skill
 # map in the settings window draws: Sources/TypeEngine/SkillMapFigures.swift.
 #
 #   scripts/skill-map.sh BENCH.tsv      the real-typing benchmark file, development half (never the test half)
 #
 # Run it again whenever the engine or its data changed what it corrects, and before every release, so the map
 # shows what this version does. The figures come from public typing research; nothing in them is about a user.
-# JOBS=n runs n measurements at once (default 6).
+# JOBS=n runs n measurements at once (default 6). 49 measurements: about an hour on eight cores.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 BENCH="${1:?usage: scripts/skill-map.sh BENCH.tsv (the development half of the real-typing benchmark)}"
 [[ -s "$BENCH" ]] || { echo "cannot read $BENCH" >&2; exit 1; }
 case "$BENCH" in *test*) echo "that looks like the test half; it is read once per release, by the scorecard only" >&2; exit 1;; esac
-LEANINGS="balanced typos-chill typos-standard typos-aggressive wrongWords-chill wrongWords-standard wrongWords-aggressive handsOff-chill handsOff-standard handsOff-aggressive"
+# The grid: bold or careful with typos, by bold or careful with wrong words, -3 to 3 each.
+LEANINGS=""
+for t in -3 -2 -1 0 1 2 3; do for w in -3 -2 -1 0 1 2 3; do LEANINGS="$LEANINGS t${t}w${w}"; done; done
 
 CACHE=.cache/benchmark
 mkdir -p "$CACHE"
@@ -50,7 +52,7 @@ echo $LEANINGS | tr ' ' '\n' | xargs -P "${JOBS:-6}" -I{} bash -c 'measure {}'
 OUT=Sources/TypeEngine/SkillMapFigures.swift
 {
   cat <<'EOF'
-// Written by scripts/skill-map.sh: do not edit by hand. Each leaning a user can choose, measured on the
+// Written by scripts/skill-map.sh: do not edit by hand. Each square of the grid Sandalphon can lean over, measured on the
 // development half of the real-typing benchmark (136M Keystrokes dataset, Dhakal et al., CHI 2018) with the
 // reader of sentences, and on two lists of words the dictionary does not know. See docs/BENCHMARKS.md.
 

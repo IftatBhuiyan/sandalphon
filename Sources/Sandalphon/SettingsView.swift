@@ -684,7 +684,7 @@ private struct PrivacyPane: View {
                 RowLabel(symbol: "key.fill", color: .orange, title: "Password fields are invisible to it")
                 RowLabel(symbol: "arrow.down", color: .blue, title: "It goes online only to check for updates")
                 DisclosureGroup("What exactly is saved?") {
-                    Text("To fit how you write, one file on this Mac keeps: words and short phrases you have used more than once; words whose fix you undid; repairs you made by hand the same way twice; and the names from your Mac account. Apart from a word whose fix you undid, nothing typed only once is saved, and nothing with a digit or symbol in it ever is. The file is readable only by you and kept out of Time Machine. Text shortcuts are in a second file, holding only what you entered in Shortcuts.")
+                    Text("To fit how you write, one file on this Mac keeps: words and short phrases you have used more than once; words whose fix you undid; repairs you made by hand the same way twice; and the names from your Mac account. Apart from a word whose fix you undid, nothing typed only once is saved, and nothing with a digit or symbol in it ever is. The file is readable only by you and kept out of Time Machine. Text shortcuts are in a second file, holding only what you entered in Shortcuts. If you pull the map in Style, the settings also keep the shape you asked for, how far it has leaned and a count of fixes: a few numbers, no words.")
                         .font(.callout).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 4)
@@ -716,7 +716,7 @@ private struct PrivacyPane: View {
         .confirmationDialog("Forget everything Sandalphon has learned from your typing?", isPresented: $confirming) {
             Button("Forget Everything", role: .destructive) { state.forgetLearned() }
         } message: {
-            Text("Learned words and the fixes you undid are erased. Your shortcuts stay. This cannot be undone.")
+            Text("Learned words and the fixes you undid are erased, and Style goes back to Balanced to lean afresh. Your shortcuts stay. This cannot be undone.")
         }
         .confirmationDialog("Delete all your text shortcuts?", isPresented: $confirmingShortcuts) {
             Button("Delete All Shortcuts", role: .destructive) { state.updateShortcuts([]) }
