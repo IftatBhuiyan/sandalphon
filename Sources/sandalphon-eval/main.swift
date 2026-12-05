@@ -244,6 +244,10 @@ if let i = args.firstIndex(of: "--real"), i + 1 < args.count {
         else { reason = "not found by the search" }
         if wrong { reason += " [changed to another word]" }
         for key in ["all", "kind: " + kind(meant, was), "length: " + bucket(meant)] { why[key, default: [:]][reason, default: 0] += 1 }
+        // The ones the first scorecard row counts: not a word as typed, a dictionary word meant, no stray key.
+        if !engine.isKnown(was), engine.isKnown(meant), was.trimmingCharacters(in: strays) != meant {
+            why["fixable, not a word as typed", default: [:]][reason, default: 0] += 1
+        }
         examples[reason, default: [:]]["\(was) (\(meant))", default: 0] += 1
     }
     let started = Date()
