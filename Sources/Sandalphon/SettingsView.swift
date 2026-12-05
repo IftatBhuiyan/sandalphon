@@ -19,14 +19,23 @@ struct MainView: View {
                 case .privacy: PrivacyPane(state: state)
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // Each page is as tall as what is on it, and the window follows (see `AppDelegate.showWindow`), so
+            // nothing needs scrolling. Only a page taller than the screen (a very long list of apps) scrolls.
+            .scrollDisabled(fitsScreen)
+            .fixedSize(horizontal: false, vertical: fitsScreen)
+            .frame(maxHeight: Self.tallest)
         }
-        .frame(minWidth: Self.width, idealWidth: Self.width, maxWidth: Self.width, minHeight: 440, idealHeight: Self.height)
+        .frame(width: Self.width)
         .ignoresSafeArea(.container, edges: .top)
     }
 
+    /// Whether the page can be shown whole; only the list of apps can grow past the screen.
+    private var fitsScreen: Bool { state.pane != .apps || state.settings.excluded.count < 12 }
+
     static let width: CGFloat = 580
     static let height: CGFloat = 520
+    /// The most the window grows to: the screen's height, less the menu bar and the Dock.
+    static var tallest: CGFloat { (NSScreen.main?.visibleFrame.height ?? 800) - 60 }
 }
 
 /// The tabs: a symbol over a word, the chosen one tinted. Sits in the title bar, under the window buttons.

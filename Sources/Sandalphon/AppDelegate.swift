@@ -75,7 +75,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             w.title = "Sandalphon"
             w.titleVisibility = .hidden          // the tabs say where you are
             w.titlebarAppearsTransparent = true
-            w.contentViewController = NSHostingController(rootView: MainView(state: state))
+            let host = NSHostingController(rootView: MainView(state: state))
+            host.sizingOptions = [.preferredContentSize]   // the window takes the height of the page on show
+            w.contentViewController = host
+            w.styleMask.remove(.resizable)                  // its size is always the page's own
             w.setContentSize(NSSize(width: MainView.width, height: MainView.height))
             w.isReleasedWhenClosed = false
             w.delegate = self

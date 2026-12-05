@@ -60,8 +60,10 @@ enum SettingsSnapshot {
                 window.title = "Sandalphon"
                 window.titleVisibility = .hidden
                 window.titlebarAppearsTransparent = true
-                window.contentViewController = NSHostingController(rootView: MainView(state: state).environment(\.controlActiveState, .key))
-                window.setContentSize(NSSize(width: MainView.width, height: height))
+                let host = NSHostingController(rootView: MainView(state: state).environment(\.controlActiveState, .key))
+                host.sizingOptions = [.preferredContentSize]
+                window.contentViewController = host
+                if arguments.contains("--height") { window.setContentSize(NSSize(width: MainView.width, height: height)) }
                 window.setFrameOrigin(NSPoint(x: -10000, y: -10000))
                 window.orderFrontRegardless()
                 for _ in 0..<20 { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
