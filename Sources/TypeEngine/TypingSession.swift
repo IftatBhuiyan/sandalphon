@@ -91,7 +91,10 @@ public final class TypingSession {
             // anything else is the session putting back what was typed before (an undo of its own change).
             if rawToken.isEmpty { rawTyped = 0 }
             else if rawToken.count == oldValue.count + 1, rawToken.hasPrefix(oldValue) { rawTyped += 1 }
-            else if rawToken.count < oldValue.count, oldValue.hasPrefix(rawToken) { rawTyped = min(rawTyped, rawToken.count) }
+            else if rawToken.count < oldValue.count, oldValue.hasPrefix(rawToken) {
+                // Backspace takes typed characters off the end first: what is left of them, never more.
+                rawTyped = max(0, rawTyped - (oldValue.count - rawToken.count))
+            }
             else { rawTyped = rawToken.count }
         }
     }
@@ -495,7 +498,8 @@ public final class TypingSession {
         let isSpace = ch == " " || ch == "\t"
         doubleSpaceCandidate = nil
         if let e = expandShortcut(before: ch) { return e }
-        let lead = rawTokenBroken || !rawToken.hasSuffix(word) ? nil : String(rawToken.dropLast(word.count))
+        // (Kept only if every character of it was typed here: what a field supplied is never given back as typed.)
+        let lead = rawTokenBroken || rawTyped != rawToken.count || !rawToken.hasSuffix(word) ? nil : String(rawToken.dropLast(word.count))
         if ch.isWhitespace {
             rawToken = ""
             rawTokenBroken = false
@@ -771,6 +775,7 @@ public final class TypingSession {
             context = []
             dirty = true
             rawToken = lc.delimiter.first?.isWhitespace == true ? "" : lc.original + lc.delimiter
+            rawTyped = 0   // put back by an undo, not typed afresh: no shortcut key is made of it
             return Edit(deleteCount: lc.replacement.count + lc.delimiter.count,
                         insert: lc.original + lc.delimiter, repostKey: false).sparing(lc.replacement + lc.delimiter)
         }

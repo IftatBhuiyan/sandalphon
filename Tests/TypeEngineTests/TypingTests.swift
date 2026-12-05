@@ -615,6 +615,18 @@ final class TypingTests: XCTestCase {
         s.seed(textBeforeCaret: buffer)
         for ch in "w " { s.type(ch, into: &buffer) }
         XCTAssertEqual(buffer, "on my way ")
+        // Letters typed after a key that was there and deleted again leave it as it was: not typed.
+        s.seed(textBeforeCaret: "omw")
+        buffer = "omw"
+        for ch in "ab\u{8}\u{8} " { s.type(ch, into: &buffer) }
+        XCTAssertEqual(buffer, "omw ")
+        // A word reopened with Backspace gets back only what was typed of it: a quote the field supplied
+        // before it does not become part of a typed key.
+        s.shortcuts = ["\"omw": "QUOTED"]
+        s.seed(textBeforeCaret: "\"")
+        buffer = "\""
+        for ch in "omw \u{8} " { s.type(ch, into: &buffer) }
+        XCTAssertEqual(buffer, "\"omw ")
     }
 
     func testForgetEverythingEmptiesTheListOfRecentCorrections() {

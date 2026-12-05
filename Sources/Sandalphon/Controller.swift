@@ -410,7 +410,11 @@ final class Controller {
                 shimmer(over: fix, in: checked)
                 held = true
             } else {
-                session.confirmRetro(matches: false)
+                // Focus is somewhere else (or cannot be told): nothing known about the old field may touch this
+                // one, not the fix and not the word in progress. Start afresh and let the key through as it is.
+                retroField = nil
+                caretMoved()
+                return pass
             }
             retroField = nil
         }
