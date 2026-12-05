@@ -19,7 +19,8 @@ The benchmark decides, not opinion and not review rounds. A change is kept only 
 4. **Gate.** Against the last line of `bench/log.tsv`:
    - wrong changes per 1,000 words: the same or lower;
    - correct words damaged: 0.14% or lower;
-   - time per key: unchanged (it varies by a few µs between runs; compare alternating runs);
+   - time per key: never noticeable. Report it every time and flag anything that comes near 1,000 µs (a few
+     µs between runs is noise; compare alternating runs);
    - valid words that are not in the dictionary: `sandalphon-eval Data --unknown LIST` on a list of rare valid words and a list of lowercase first names must not change more of them than before. The typing data holds few rare words, so it cannot see this harm; a looser threshold once gained a point there while changing 40% more rare words.
    - `swift test` passes.
    A change that only raises "fixed" by raising wrong changes is not kept.

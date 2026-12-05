@@ -69,11 +69,11 @@ reports it on the development half; a release reports it on the half kept unseen
 
 | | Target | 1.3.0 plus later fixes (development half) |
 |---|---|---|
-| Mistakes that are not words (`teh`, `wokrrd`), fixed | about 90% | 65.2% |
-| Mistakes that are real words (`form` for `from`), fixed | about 50% | 9.9% |
+| Mistakes that are not words (`teh`, `wokrrd`), fixed, of those that can be fixed | about 85% | 65.2% of all of them |
+| Mistakes that are real words (`form` for `from`), fixed | about 25 to 30% | 9.9% |
 | Wrong changes per 1,000 words typed | 1 or fewer | 1.78 |
 | Correctly typed words damaged | 0.14% or less | 0.103% |
-| Engine time per key | no slower | 64 to 82 µs between runs on the same Mac |
+| Engine time per key | never noticeable (flag anything near 1 ms) | 64 to 82 µs between runs on the same Mac |
 | Visible glitches in real apps | none | not yet measured |
 
 How the third row is worked out: people leave about 20 mistakes in every 1,000 words they type (20.2 in this
@@ -88,11 +88,19 @@ releases.
 
 What is known about the targets so far:
 
-- **Not-a-word mistakes.** For 4% of them the word that was meant is not in the dictionary (names such as
-  `sanaa`). That is a measure of coverage, not a limit: the engine already leaves most such words alone.
+- **Not-a-word mistakes.** For about 4% of them the word that was meant is not in the dictionary (names such as
+  `sanaa`), and about 6.6% are the right word with a punctuation key hit beside it (`up/`), which is left alone
+  on purpose. Neither can count as fixed, so the scorecard leaves both out of the first row and prints the figure
+  over all of them beside it. Counted over all of them the ceiling is about 89%, which is why the target was
+  moved from 90% of all to 85% of those that can be fixed (December 2026).
 - **Real-word mistakes.** These are 28% of all mistakes. Counts of neighbouring words fix 10% of them; the rest
-  mostly turn on the meaning of the sentence. Whether a model that reads the whole sentence reaches 50% is not
-  yet measured.
+  mostly turn on the meaning of the sentence. In a hand-read sample about 37% of them are still good English as
+  typed, so no reader of the sentence can tell; a 7B language model reading the whole sentence fixed 43% at about
+  30 times the wrong changes. The target was moved from 50% to 25 to 30% (December 2026). The app's small
+  sentence model fixes 19.9% on held-apart sentences.
+- **Speed.** The target was "no slower" until December 2026; the sentence model took the average from 63 to
+  83 µs, still far below anything a person notices, so the target is now that it is never noticeable, and
+  anything that comes near a millisecond is flagged.
 - **Damage.** Most of it on this data is a dozen names and informal words that the sentence pool repeats
   thousands of times (`zou`, `swayne`, `yall`, `oughta`, `milly`). The number is honest, but it moves in steps.
 

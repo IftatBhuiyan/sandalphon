@@ -91,6 +91,29 @@ public final class TypingSession {
     /// is learned. Dropped at the next whitespace or punctuation, on deleting past the word's start, and whenever
     /// the caret or focus moves.
     private var reworked: (typed: String, prev: String)?
+    /// A fix that has just been undone, while it is not yet clear what the user meant by that: whether they leave
+    /// the word as they typed it (a rejection), put the fix back themselves, or were only deleting on their way
+    /// to writing something else. See "What the user does with a fix" in Engine.swift.
+    private struct Undone {
+        let typed: String
+        let replacement: String
+        /// A word of `typed` that has a repair the user taught, which the fix may have used ("an kalendr").
+        let own: String?
+        /// The caret is back in the word (they deleted the space after it), and letters of it have changed.
+        /// The words before it, and whether putting it back counted it as a word they use.
+        var left: [String] = []
+        var learned = false
+        var reopened = false
+        var edited = false
+        /// The field is about to be read again after that Backspace: a `reset()` on the way decides nothing.
+        var awaitingSeed = false
+    }
+    private var undone: Undone?
+    /// The app's own undo or redo key was pressed while a fix (or its undoing) was the last thing done: the next
+    /// reading of the field shows which of the two now stands there.
+    private var appUndoWatch: (typed: String, replacement: String, wasUndone: Bool)?
+    /// The fix the app's undo key last acted on, while nothing has been typed since (undo, redo, undo...).
+    private var appUndoRecent: (typed: String, replacement: String)?
     /// The word that was finished by a semicolon, while the next word is being typed right after it.
     private var semicolonStem: String?
     private var semicolonTail = ""
@@ -178,6 +201,99 @@ public final class TypingSession {
 
     /// Caret moved, focus changed, or a shortcut ran: forget everything.
     public func reset() {
+        // An undone fix left behind as it was is a rejection; one they had begun to rewrite says nothing.
+        if let u = undone, !u.awaitingSeed {
+            if u.reopened && u.edited { dropUndone(restored: false) } else { settleUndone() }
+        }
+        resetState()
+    }
+
+    private func lastWord(_ text: String) -> String { normalize(String(text.split(separator: " ").last ?? "")) }
+
+    /// A fix was undone (by Backspace here, or by the app's own undo). It is not made again for now; what the
+    /// undo meant is decided by what they do next.
+    private func noteUndone(typed: String, replacement: String, count: Bool = true) {
+        settleUndone()
+        let last = String(typed.split(separator: " ").last ?? "")
+        let own = last != typed && engine.hasOwnFix(last) ? last : nil
+        if count {
+            engine.undone(word: typed)
+            if let own { engine.undone(word: own) }
+        }
+        if learningEnabled { undone = Undone(typed: typed, replacement: replacement, own: own) }
+    }
+
+    /// The undo stands.
+    private func settleUndone() {
+        guard let u = undone else { return }
+        undone = nil
+        engine.rejected(word: u.typed)
+        if let own = u.own { engine.rejected(word: own) }
+    }
+
+    /// The undo does not stand: they put the fix back (`restored`), or it was no judgement of the fix at all.
+    private func dropUndone(restored: Bool) {
+        guard let u = undone else { return }
+        undone = nil
+        for word in [u.typed, u.own].compactMap({ $0 }) {
+            if restored { engine.restored(word: word) } else { engine.dismissed(word: word) }
+        }
+    }
+
+    /// They typed on. An undone fix left as it was is a rejection; a fix left standing is accepted.
+    private func movedOn() {
+        appUndoRecent = nil
+        if let u = undone, !u.reopened { settleUndone() }
+        if let lc = lastCorrection, !lc.shortcut, learningEnabled { engine.accepted(word: lc.original) }
+    }
+
+    /// Command-Z or Command-Shift-Z is about to reach the app. If a fix was the last thing done here, the app may
+    /// undo it (or redo it); the next reading of the field tells. Call before `reset()`.
+    public func appUndo() {
+        if let u = undone {
+            appUndoWatch = (u.typed, u.replacement, true)
+            undone = nil   // decided when the field has been read
+        } else if let lc = lastCorrection, !lc.shortcut, lc.replacement.lowercased() != lc.original.lowercased() {
+            appUndoWatch = (lc.original, lc.replacement, false)
+        } else if let recent = appUndoRecent {
+            appUndoWatch = (recent.typed, recent.replacement, false)
+        } else if let id = latestRevertible, let entry = history.first(where: { $0.id == id }) {
+            appUndoWatch = (entry.original, entry.replacement, false)
+        }
+    }
+
+    /// After the app's undo or redo: which of the two words now stands before the caret.
+    private func resolveAppUndo(_ text: String?) {
+        guard let watch = appUndoWatch else { return }
+        appUndoWatch = nil
+        appUndoRecent = (watch.typed, watch.replacement)
+        func dismiss() {
+            guard watch.wasUndone else { return }
+            engine.dismissed(word: watch.typed)
+        }
+        guard let text else { return dismiss() }
+        let shown = String(text.reversed().drop { $0.isWhitespace || TypingSession.closers.contains($0) }.reversed())
+            .replacingOccurrences(of: "\u{2019}", with: "'")
+        func ends(with word: String) -> Bool {
+            guard shown.hasSuffix(word) else { return false }
+            let before = shown.dropLast(word.count).last
+            return before == nil || !(before!.isLetter || before! == "'")
+        }
+        let original = ends(with: watch.typed), fixed = ends(with: watch.replacement)
+        if original, !fixed || watch.typed.count > watch.replacement.count {
+            // The app took the fix back. Not made again for now; what they type next says whether it stands.
+            noteUndone(typed: watch.typed, replacement: watch.replacement, count: !watch.wasUndone)
+            if undone != nil, !dirty, normalize(word) == lastWord(watch.typed) { undone?.reopened = true }
+            refresh()   // what was worked out for the word before it was held no longer applies
+        } else if fixed, watch.wasUndone {
+            // Redo: the fix is back, by their own choice.
+            engine.restored(word: watch.typed)
+        } else {
+            dismiss()
+        }
+    }
+
+    private func resetState() {
         reworked = nil
         word = ""
         wordFromField = false
@@ -205,8 +321,32 @@ public final class TypingSession {
     /// Re-establishes state from the text before the caret, or (nil) from nothing at all,
     /// in which case the session stays hands-off until the next whitespace.
     public func seed(textBeforeCaret: String?) {
-        reset()
+        // (An undone fix whose word they have just stepped back into is carried across this reading.)
+        if undone?.awaitingSeed == true { resetState() } else { reset() }
         needsSeed = false
+        defer {
+            if var u = undone, u.awaitingSeed {
+                u.awaitingSeed = false
+                u.reopened = true
+                // Still the word as they typed it, caret right after it: wait and see. Anything else: it stood.
+                if textBeforeCaret == nil || dirty || normalize(word) != lastWord(u.typed) {
+                    undone = u
+                    settleUndone()
+                } else {
+                    // The word is open again, so its use is taken back; whatever is finished here is counted then.
+                    if u.learned {
+                        var before = u.left
+                        for part in u.typed.split(separator: " ") {
+                            engine.unlearn(word: String(part), context: before)
+                            before.append(normalize(String(part)))
+                        }
+                        u.learned = false
+                    }
+                    undone = u
+                }
+            }
+            resolveAppUndo(textBeforeCaret)
+        }
         guard let text = textBeforeCaret else {
             dirty = true
             return
@@ -249,6 +389,8 @@ public final class TypingSession {
 
     /// A letter or in-word apostrophe (`.word`), or any other non-delimiter character (`.other`).
     public func character(_ ch: Character) {
+        movedOn()
+        if undone?.reopened == true { undone?.edited = true }
         wordFromField = false
         lastCorrection = nil
         extraSpaceDropped = false
@@ -286,6 +428,18 @@ public final class TypingSession {
         // A repair ends here, whether or not a word was finished to complete it.
         let repairing = reworked
         reworked = nil
+        movedOn()
+        if let u = undone, u.reopened {
+            // They stepped back into the word whose fix was undone, and now finish a word there.
+            let now = normalize(word)
+            if dirty || word.isEmpty { dropUndone(restored: false) }
+            else if now == lastWord(u.typed) {                                      // as they typed it: it stands
+                settleUndone()
+                wordFromField = false   // and is a word they use, typed here
+            }
+            else if now == lastWord(u.replacement) { dropUndone(restored: true) }  // the fix, by their own hand
+            else { dropUndone(restored: false) }                                   // something else: judged afresh
+        }
         let stemBeforeSemicolon = semicolonStem, lettersAfter = semicolonTail
         semicolonStem = nil   // set again below if this delimiter is itself a semicolon
         semicolonTail = ""
@@ -338,7 +492,7 @@ public final class TypingSession {
         let key = String(semicolonKey)
         // (And not in a list written without spaces, "red,s,blue": there the key is what it says.)
         if word.isEmpty, dirty, autocorrectEnabled, let stem = stemBeforeSemicolon, !lettersAfter.isEmpty, String(ch) != key,
-           !engine.user.keep.contains(normalize(stem + key + lettersAfter)),
+           !engine.leftAlone(normalize(stem + key + lettersAfter)),
            engine.lexicon.contains(normalize(stem + "'" + lettersAfter))
             || (lettersAfter == "s" && stem.count >= 3 && !stem.hasSuffix("s") && engine.isKnown(normalize(stem))
                 // (unless the key was a slip for the letter beside it: "fee;s" is "feels", "see,s" is "seems")
@@ -548,13 +702,9 @@ public final class TypingSession {
             lastCorrection = nil
             // Undoing a mere capital says nothing about the spelling, so the word is not frozen as typed.
             let onlyCapital = lc.replacement.lowercased() == lc.original.lowercased()
-            if learningEnabled, !onlyCapital {
-                engine.keep(word: lc.original)
-                // A two-word fix ("an kalendr" -> "a calendar") may have spelled its second word the user's way.
-                if let typed = lc.original.split(separator: " ").last, typed != Substring(lc.original) {
-                    engine.forgetOwnFix(String(typed))
-                }
-            }
+            // One undo decides nothing for good (it may be a slip of the hand, or the first Backspace of many):
+            // the fix is not made again for now, and what they do next says what the undo meant.
+            let fromField = lastCommitFromField
             if let i = history.lastIndex(where: { $0.replacement == lc.replacement && $0.original == lc.original }) {
                 history.remove(at: i)
                 historyVersion &+= 1
@@ -572,7 +722,14 @@ public final class TypingSession {
             }
             // A word that was only read from the field stays unlearned when its correction is undone.
             wordFromField = lastCommitFromField
+            let left = context
+            // (Counted before the word is held: what stands after an undo is a use of it, like any other.)
             commit(lc.original)
+            if !onlyCapital {
+                noteUndone(typed: lc.original, replacement: lc.replacement)
+                undone?.left = left
+                undone?.learned = learningEnabled && !fromField
+            }
             dirty = lc.delimiter != " "
             afterSpace = lc.delimiter == " "
             // Only the capital changes, so the word stays where it is, open to Backspace like any other.
@@ -590,6 +747,19 @@ public final class TypingSession {
                         insert: lc.original + lc.delimiter, repostKey: false).sparing(lc.replacement + lc.delimiter)
         }
         lastCorrection = nil
+        if var u = undone {
+            if !u.reopened {
+                // Deleting the space after the word whose fix was undone: stepping back into it.
+                u.reopened = true
+                u.awaitingSeed = true
+                undone = u
+            } else if word.isEmpty {
+                dropUndone(restored: false)   // deleted the whole word and more: they were clearing, not judging
+            } else {
+                u.edited = true
+                undone = u
+            }
+        }
         if !rawToken.isEmpty { rawToken.removeLast() }
         if word.isEmpty { reworked = nil }   // deleting past the start of the word: not a repair of it
         if !word.isEmpty {
@@ -844,11 +1014,11 @@ public final class TypingSession {
         guard let index = found else { return nil }
         let inReach = revertTail(history[index].id) != nil
         let entry = history[index]
-        if learningEnabled {
-            engine.keep(word: entry.typed)
-            if let typed = entry.typed.split(separator: " ").last, typed != Substring(entry.typed) {
-                engine.forgetOwnFix(String(typed))
-            }
+        // Changed back from the menu or with the key: an undo they then leave behind, so it stands at once.
+        // (Once what stands there has been counted, as below.)
+        defer {
+            noteUndone(typed: entry.typed, replacement: entry.replacement)
+            settleUndone()
         }
         history.remove(at: index)
         historyVersion &+= 1

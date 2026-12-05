@@ -14,6 +14,10 @@ public final class UserModel: Codable {
     public var trigrams: [String: [String: Int]] = [:]
     /// Words whose autocorrection the user undid: never touch these again.
     public var keep: Set<String> = []
+    /// Words whose autocorrection the user has undone, and on how many separate occasions. One undo may be a
+    /// slip of the hand; the second puts the word in `keep`. A fix of the word that is later left standing
+    /// clears it.
+    public var rejected: [String: Int] = [:]
     /// How the user capitalises words the lexicon does not know.
     public var casing: [String: String] = [:]
 
@@ -25,7 +29,7 @@ public final class UserModel: Codable {
     /// Sandalphon makes it for them there.
     public var fixes: [String: [String: Int]] = [:]
 
-    enum CodingKeys: String, CodingKey { case words, bigrams, trigrams, keep, casing, total, fixes }
+    enum CodingKeys: String, CodingKey { case words, bigrams, trigrams, keep, casing, total, fixes, rejected }
 
     public init() {}
 
@@ -39,6 +43,28 @@ public final class UserModel: Codable {
         casing = try c.decodeIfPresent([String: String].self, forKey: .casing) ?? [:]
         total = try c.decodeIfPresent(Int.self, forKey: .total) ?? 0
         fixes = try c.decodeIfPresent([String: [String: Int]].self, forKey: .fixes) ?? [:]
+        rejected = try c.decodeIfPresent([String: Int].self, forKey: .rejected) ?? [:]
+    }
+
+    /// The user undid a fix of `word` and left it so. Returns whether that was the second time, from when on the
+    /// word is kept as typed and any repair of it they had taught is forgotten.
+    @discardableResult
+    func reject(_ word: String) -> Bool {
+        dirty = true
+        guard !keep.contains(word) else { return true }
+        let n = (rejected[word] ?? 0) + 1
+        guard n >= 2 else { rejected[word] = n; return false }
+        rejected[word] = nil
+        fixes[word] = nil
+        keep.insert(word)
+        return true
+    }
+
+    /// One undo of a fix of `word` is taken back: they put the fix back themselves, or let a later one stand.
+    func unreject(_ word: String) {
+        guard let n = rejected[word] else { return }
+        rejected[word] = n > 1 ? n - 1 : nil
+        dirty = true
     }
 
     /// The user changed `typed`, which followed `prev`, to `word` by hand.
@@ -88,6 +114,7 @@ public final class UserModel: Codable {
         bigrams = bigrams.compactMapValues { let t = clean($0); return t.isEmpty ? nil : t }
         trigrams = trigrams.compactMapValues { let t = clean($0); return t.isEmpty ? nil : t }
         fixes = fixes.compactMapValues { let t = clean($0); return t.isEmpty ? nil : t }
+        rejected = clean(rejected).filter { !keep.contains($0.key) }.mapValues { min($0, 1) }
         total = min(max(total, 0), Self.countLimit)
     }
 
@@ -111,6 +138,7 @@ public final class UserModel: Codable {
         copy.bigrams = repeated(bigrams).filter { ownWords($0.key) }
         copy.trigrams = repeated(trigrams).filter { ownWords($0.key) }
         copy.keep = keep
+        copy.rejected = rejected   // like `keep`: a word whose fix was undone, the one thing saved after one use
         // A repair is saved once made twice, and only with words that are themselves kept: the word before it
         // typed once is not enough. Other repairs of the same word after the same word, made once each, are saved
         // as a number only, so that a slip with no clear answer does not gain one when the app is opened again.
@@ -166,7 +194,7 @@ public final class UserModel: Codable {
 
     /// Forgets everything learned.
     public func clear() {
-        words = [:]; bigrams = [:]; trigrams = [:]; keep = []; casing = [:]; total = 0; fixes = [:]
+        words = [:]; bigrams = [:]; trigrams = [:]; keep = []; casing = [:]; total = 0; fixes = [:]; rejected = [:]
         dirty = true
     }
 

@@ -264,6 +264,9 @@ final class Controller {
                 accept(i, viaClick: false)
                 return nil
             }
+            // The app's own undo or redo may take back a fix just made, or put it back: the session looks at
+            // what stands there when the field is next read, so the fix is not simply made again.
+            if code == kVK_ANSI_Z, flags.contains(.maskCommand) { session.appUndo() }
             caretMoved()
             return pass
         }

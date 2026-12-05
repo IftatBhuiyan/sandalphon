@@ -173,7 +173,7 @@ final class TypingTests: XCTestCase {
         guard let fix = s.revert() else { return XCTFail("nothing to revert") }
         apply(fix, to: &text)
         XCTAssertEqual(text, "the cat sat on teh mat and then ")
-        XCTAssertTrue(s.engine.user.keep.contains("teh"))
+        XCTAssertTrue(s.engine.isHeld("teh"))   // once: left alone for now (UserRepairTests has the sequences)
         // An older one, by id; the history shrinks as entries are used.
         guard let first = s.history.first, let fix2 = s.revert(first.id) else { return XCTFail("no older entry") }
         apply(fix2, to: &text)
@@ -218,14 +218,14 @@ final class TypingTests: XCTestCase {
         u.reset()
         XCTAssertEqual(u.history.first?.inPlace, false)
         XCTAssertNil(u.revert(u.history.first?.id))
-        XCTAssertTrue(u.engine.user.keep.contains("teh"))
+        XCTAssertTrue(u.engine.isHeld("teh"))
         // A correction more than `revertReach` characters back is not changed in place, only remembered.
         let v = session()
         v.capitalizeSentences = false
         _ = v.simulate(typing: "teh " + String(repeating: "and so on ", count: 20))
         XCTAssertNil(v.latestRevertible)
         XCTAssertNil(v.revert(v.history.first?.id))
-        XCTAssertTrue(v.engine.user.keep.contains("teh"))
+        XCTAssertTrue(v.engine.isHeld("teh"))
     }
 
     func testFixesLongWordsWithSeveralSlips() {
@@ -369,13 +369,14 @@ final class TypingTests: XCTestCase {
         let saved = UserModel.load(from: url)
         XCTAssertEqual(saved.fixes, ["kalendr": ["the calendar": 2]])
         XCTAssertEqual(saved.personalFix("kalendr", after: "the"), "calendar")
-        // Undoing it once stops it for good: the word is kept as typed, and repairing it by hand again teaches
-        // nothing.
+        // Undoing it once does not unteach it (that may be a slip of the hand): the word is left alone for now,
+        // and repairing it by hand again takes the undo back.
         XCTAssertEqual(s.simulate(typing: "the kalendr \u{8}"), "the kalendr ")
-        XCTAssertTrue(s.engine.user.keep.contains("kalendr"))
-        for _ in 0..<2 { _ = s.simulate(typing: "the kalendr " + del(8) + "calendar ") }
-        XCTAssertNil(s.engine.user.fixes["kalendr"])
+        s.reset()
+        XCTAssertTrue(s.engine.isHeld("kalendr"))
         XCTAssertEqual(s.simulate(typing: "check the kalendr today "), "check the kalendr today ")
+        _ = s.simulate(typing: "the kalendr " + del(8) + "calendar ")
+        XCTAssertEqual(s.simulate(typing: "check the kalendr today "), "check the calendar today ")
         // At the start of a sentence, where the repaired word also gets its capital; and a name keeps its own.
         let c = session()
         // (The first Backspace undoes the capital, the second deletes the space, the rest the letters.)
@@ -612,27 +613,43 @@ final class TypingTests: XCTestCase {
         XCTAssertEqual(u.simulate(typing: "my kalendr "), "my calendar ")
     }
 
-    func testUndoingALearnedFixStopsItForGood() {
-        // Undone with Backspace when it was combined with a grammar fix...
+    func testUndoingALearnedFixTwiceStopsItForGood() {
+        // Undone with Backspace when it was combined with a grammar fix: once may be a slip of the hand...
         let s = session()
+        var now: TimeInterval = 0
+        s.engine.clock = { now }
         s.capitalizeSentences = false
         s.grammarEnabled = false
         for _ in 0..<2 { _ = s.simulate(typing: "an kalendr " + del(8) + "calendar ") }
         s.grammarEnabled = true
         XCTAssertEqual(s.simulate(typing: "an kalendr "), "a calendar ")
         XCTAssertEqual(s.simulate(typing: "an kalendr \u{8}"), "an kalendr ")
-        s.grammarEnabled = false
-        for _ in 0..<2 { _ = s.simulate(typing: "an kalendr " + del(8) + "calendar ") }
+        s.reset()
+        XCTAssertNotNil(s.engine.user.fixes["kalendr"])
+        XCTAssertEqual(s.simulate(typing: "an kalendr "), "an kalendr ", "not made again straight away")
+        // ...a second time, on another occasion, is their answer.
+        now += Engine.holdTime + 1
+        XCTAssertEqual(s.simulate(typing: "an kalendr "), "a calendar ")
+        XCTAssertEqual(s.simulate(typing: "an kalendr \u{8}"), "an kalendr ")
+        s.reset()
         XCTAssertNil(s.engine.user.fixes["kalendr"])
         XCTAssertTrue(s.engine.user.keep.contains("kalendr"))
-        // ...or from the list of recent corrections.
+        s.grammarEnabled = false
+        for _ in 0..<2 { _ = s.simulate(typing: "an kalendr " + del(8) + "calendar ") }
+        XCTAssertNil(s.engine.user.fixes["kalendr"], "and it is not taught again")
+        // The same from the list of recent corrections.
         let r = session()
+        r.engine.clock = { now }
         r.capitalizeSentences = false
         for _ in 0..<2 { _ = r.simulate(typing: "the kalendr " + del(8) + "calendar ") }
         XCTAssertEqual(r.simulate(typing: "the kalendr "), "the calendar ")
         guard let id = r.history.last?.id else { return XCTFail("no correction listed") }
         _ = r.revert(id)
-        for _ in 0..<2 { _ = r.simulate(typing: "the kalendr " + del(8) + "calendar ") }
+        XCTAssertNotNil(r.engine.user.fixes["kalendr"])
+        now += Engine.holdTime + 1
+        XCTAssertEqual(r.simulate(typing: "the kalendr "), "the calendar ")
+        guard let again = r.history.last?.id else { return XCTFail("no correction listed") }
+        _ = r.revert(again)
         XCTAssertNil(r.engine.user.fixes["kalendr"])
         XCTAssertEqual(r.simulate(typing: "the kalendr "), "the kalendr ")
     }

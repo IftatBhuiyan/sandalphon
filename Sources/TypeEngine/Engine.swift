@@ -91,6 +91,11 @@ public final class Engine {
     /// The look-back decision that also has the sentence reader's opinion (`lookback_sentence.txt`), used when
     /// there is a reader.
     var sentenceModel: AcceptModel?
+    /// Words left alone for now because their fix was undone: until when (see `leftAlone`). Not saved.
+    var held: [String: TimeInterval] = [:]
+    /// What has happened to fixes of a word since the app started. Not saved.
+    struct Stance { var undos = 0, restores = 0, counted = false }
+    var stance: [String: Stance] = [:]
     /// The plain decision again, learned with the candidates from `slips.txt` among its cases. It is used only
     /// beside the reader of sentences: without a reader those candidates are not offered at all, and look-back
     /// decides exactly as `lookback.txt` always has.
@@ -405,7 +410,7 @@ public final class Engine {
     private func decide(typed: String, lower: String, t: [UInt8], pattern: CasePattern, ctx: Ctx,
                         cands: inout [Candidate]?, ownFixes: Bool = true) -> String? {
         if pattern == .mixed || pattern == .upper { return nil }
-        if user.keep.contains(lower) { return nil }
+        if leftAlone(lower) { return nil }
         if let fixed = overrides[lower] {
             if lower == "ill" {
                 guard let prev = ctx.prev, prev != Lexicon.startToken, !illContexts.contains(prev) else { return nil }
@@ -450,7 +455,7 @@ public final class Engine {
         // the way that word is written ("mnodya" -> "Monday"). Only after the word it was made after, never to a
         // word typed with a capital, and only while they have not left the word standing as their own: "rsync"
         // repaired to "sync" in one place is still rsync in another.
-        if ownFixes, pattern == .lower, user.count(lower) == 0, let prev = ctx.prev,
+        if ownFixes, pattern == .lower, user.count(lower) <= (user.rejected[lower] ?? 0), let prev = ctx.prev,
            let own = user.personalFix(lower, after: prev),
            !Engine.neverSubstitute.contains(own) {
             let shown = lexicon.index[own].map { lexicon.displayForm($0) } ?? own
@@ -855,7 +860,7 @@ public final class Engine {
     public func pairFix(prev: String, word: String) -> String? {
         let p = normalize(prev), w = normalize(word)
         // Not when either word is one the user said to leave alone, and not in text typed in capitals.
-        guard !p.isEmpty, !w.isEmpty, !user.keep.contains(p + " " + w), !user.keep.contains(p), !user.keep.contains(w),
+        guard !p.isEmpty, !w.isEmpty, !leftAlone(p + " " + w), !leftAlone(p), !leftAlone(w),
               !(prev.count > 1 && CasePattern(prev) == .upper), !(word.count > 1 && CasePattern(word) == .upper) else { return nil }
         let capital = prev.first?.isUppercase == true && p != "i"
         func cased(_ s: String) -> String { capital ? s.prefix(1).uppercased() + s.dropFirst() : s }
@@ -916,7 +921,7 @@ public final class Engine {
         let lower = normalize(current)
         // Two following words, not one: with only one, "Their lovely hum" reads as "They're lovely".
         guard right.count >= confusableRight, let set = Engine.confusionIndex[lower], let r1 = right.first, let r1i = lexicon.index[r1],
-              let ci = lexicon.index[lower], !user.keep.contains(lower),
+              let ci = lexicon.index[lower], !leftAlone(lower),
               CasePattern(current) != .upper, CasePattern(current) != .mixed else { return nil }
         if let only = confusableEnabledSets, !only.contains(set[0]) { return nil }
         let l1 = left.last.flatMap { lexicon.contextIndex($0) }
@@ -994,7 +999,7 @@ public final class Engine {
         if CasePattern(typed) == .capitalized, let before = left.last, before != Lexicon.startToken { return nil }
         // (Whether they have typed the word before says nothing here: it is a real word, and it has just been
         // counted. A change they undid is remembered, and is not made again.)
-        return sure >= limit && !user.keep.contains(a) ? top : nil
+        return sure >= limit && !leftAlone(a) ? top : nil
     }
 
     /// What the reader of sentences makes of the word as typed and of the other word in its place, with the two
@@ -1028,7 +1033,7 @@ public final class Engine {
                           numbers: inout [Float]?, top: inout String?) -> String? {
         let lowerTyped = normalize(typed), lowerCurrent = normalize(current)
         guard let r1 = right.first, let r1i = lexicon.index[r1], typed.count >= 2, typed.count <= 24,
-              let t = encode(lowerTyped), !user.keep.contains(lowerTyped), !user.keep.contains(lowerCurrent),
+              let t = encode(lowerTyped), !leftAlone(lowerTyped), !leftAlone(lowerCurrent),
               CasePattern(typed) != .mixed, CasePattern(typed) != .upper, !lowerCurrent.contains(" ") else { return nil }
         // A confusable real word left as typed is judged only against the other members of its set.
         if lowerCurrent == lowerTyped, Engine.confusionIndex[lowerCurrent] != nil, confusableEnabledSets?.contains("off") != true {
@@ -1135,6 +1140,11 @@ public final class Engine {
     /// dictionary word (or the start of a sentence), so no name or other rare word is kept for it.
     public func learnOwnFix(typed: String, word: String, after prev: String) {
         let a = normalize(typed), b = normalize(word)
+        // They had undone a fix of this word, and now make one by hand: the undo is what they take back.
+        if a != b, !user.keep.contains(a), held[a] != nil, isKnown(b) {
+            restored(word: a)
+            return
+        }
         guard a != b, prev == Lexicon.startToken || lexicon.contains(prev),
               a.count >= 3, b.count >= 2, a.count <= 24, b.count <= 24, !isKnown(a), isKnown(b),
               !user.keep.contains(a), let ta = encode(a), let tb = encode(b),
@@ -1149,6 +1159,11 @@ public final class Engine {
     public func forgetOwnFix(_ typed: String) {
         let lower = normalize(typed)
         if user.forgetFix(lower) { user.markKept(lower) }
+    }
+
+    /// Whether the user has taught a repair of this word.
+    public func hasOwnFix(_ typed: String) -> Bool {
+        user.fixes[normalize(typed)]?.values.contains { $0 >= 2 } == true
     }
 
     /// Plain Damerau-Levenshtein distance (each edit costs 1), capped use only: small inputs.
@@ -1172,6 +1187,9 @@ public final class Engine {
     public func learn(word: String, context: [String]) {
         let lower = normalize(word)
         guard lower.count >= 1, lower.count <= 24, encode(lower) != nil else { return }
+        // A word left alone only because its fix was undone a moment ago is not thereby a word of theirs: typed
+        // a few times while held, it would otherwise become one, and one slip of the hand would last for good.
+        if held[lower] != nil, !user.keep.contains(lower), leftAlone(lower) { return }
         user.observe(word: lower, context: context)
         if !lexicon.contains(lower), word != lower, CasePattern(word) != .upper || word.count <= 5 {
             user.casing[lower] = word
@@ -1198,9 +1216,106 @@ public final class Engine {
         if user.count(lower) < 3 { user.words[lower] = 3 }
     }
 
-    /// The user undid an autocorrection of this word: stop correcting it.
+    /// Never correct this word again (the user said so outright, in Settings or by undoing its fix twice).
     public func keep(word: String) {
         user.forgetFix(normalize(word))
         user.markKept(normalize(word))
+    }
+
+    // MARK: - What the user does with a fix
+    //
+    // People do not reject a fix in one tidy way. They undo it by accident and put it back, delete it and type
+    // the word again with another slip, undo it in the app with Command-Z, or flip the same word back and forth.
+    // So one event decides nothing for good. What counts is how the word was left:
+    //   - a fix undone and left so: the word is left alone for a while (`holdTime`), and that is one rejection;
+    //   - the same on a second occasion: the word is kept as typed from then on (`UserModel.keep`);
+    //   - an undo they reversed themselves (typed the fix, or the app's redo): no rejection at all;
+    //   - back and forth three times on one word: it is not touched again until the app is restarted, and the
+    //     whole to-and-fro counts as one rejection at most;
+    //   - a later fix of the word left standing clears a single old rejection.
+
+    /// How long a word is left alone after one undo of its fix, in seconds: the rest of the piece being written.
+    public static var holdTime: TimeInterval = 600
+    /// The time, in seconds; replaced in tests.
+    public var clock: () -> TimeInterval = { Date().timeIntervalSinceReferenceDate }
+
+    /// A word that is not to be corrected now: kept for good, or held after an undo.
+    func leftAlone(_ lower: String) -> Bool {
+        if user.keep.contains(lower) { return true }
+        guard let until = held[lower] else { return false }
+        if until > clock() { return true }
+        held[lower] = nil
+        return false
+    }
+
+    /// Whether the word is being left alone only for now (see `leftAlone`).
+    public func isHeld(_ word: String) -> Bool {
+        let lower = normalize(word)
+        return !user.keep.contains(lower) && leftAlone(lower)
+    }
+
+    /// A fix of `word` was just undone. Nothing is concluded yet, but the fix is not made again meanwhile.
+    public func undone(word: String) {
+        let lower = normalize(word)
+        stance[lower, default: Stance()].undos += 1
+        if held[lower] != .infinity { held[lower] = clock() + Engine.holdTime }
+    }
+
+    /// The undo stands: they typed on and left the word as they had typed it.
+    public func rejected(word: String) {
+        let lower = normalize(word)
+        var s = stance[lower] ?? Stance()
+        if s.undos + s.restores >= 3 { held[lower] = .infinity }
+        // Counted once for each time they undo it, but to-and-fro on the same word is one rejection, not several.
+        if !s.counted || s.restores == 0 {
+            user.reject(lower)
+            s.counted = true
+        }
+        stance[lower] = s
+    }
+
+    /// The undo was itself reversed: the fix stands again, by their own hand or the app's redo.
+    public func restored(word: String) {
+        let lower = normalize(word)
+        var s = stance[lower] ?? Stance()
+        s.restores += 1
+        if s.counted {
+            takeBack(lower)
+            s.counted = false
+        }
+        stance[lower] = s
+        if s.undos + s.restores >= 3 { held[lower] = .infinity } else { held[lower] = nil }
+    }
+
+    /// The undo turned out to be no judgement of the fix at all (they went on to delete the word and wrote
+    /// something else): as if it had not happened.
+    public func dismissed(word: String) {
+        let lower = normalize(word)
+        if var s = stance[lower] {
+            s.undos = max(0, s.undos - 1)
+            stance[lower] = s
+        }
+        if held[lower] != .infinity { held[lower] = nil }
+    }
+
+    /// A fix of `word` was made and they typed on: a single earlier undo of it is forgotten.
+    public func accepted(word: String) {
+        guard !user.rejected.isEmpty else { return }
+        let lower = normalize(word)
+        guard user.rejected[lower] != nil else { return }
+        takeBack(lower)
+        // (If the undo was made since the app started, this is a change of mind like any other.)
+        if var s = stance[lower], s.counted {
+            s.counted = false
+            s.restores += 1
+            stance[lower] = s
+        }
+    }
+
+    /// One rejection of `lower` no longer counts. If they had taught a repair of it, the one use of the word that
+    /// the undo left standing would hold that repair back (as a use of any mistyped word does): it goes too.
+    private func takeBack(_ lower: String) {
+        user.unreject(lower)
+        if user.fixes[lower] != nil, user.count(lower) > 0 { user.retract(word: lower, context: []) }
     }
 }
