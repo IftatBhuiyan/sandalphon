@@ -118,21 +118,22 @@ More detail is in [SECURITY.md](SECURITY.md).
 
 ## How good is it?
 
-Honest numbers from version 1.3.0, reproducible with `scripts/benchmark.sh`. The rows marked † use sentences
+Honest numbers from version 1.4.0, reproducible with `scripts/benchmark.sh`. The rows marked † use sentences
 from a held-out text that is not shipped; point `SANDALPHON_HELDOUT` at any plain-text file of your own (one
 sentence per line) to run the same tests, though the numbers will differ on other text.
 
 | Test | Result |
 |---|---|
-| † Typing without looking: real sentences with a random finger slip in about 15% of the words, typed through a whole session | 81% of the slips fixed, 2.5% changed to the wrong word; 14 of 37,495 correct words damaged |
-| Finger slips planted in the 6,000 most common words | 86% fixed automatically, 1.2% changed to the wrong word, the rest left alone; the right word is among the suggestions 97% of the time |
-| Long words (8+ letters) with one, two or three slips at once | 94%, 76% and 59% fixed; 0.7%, 3.1% and 3.4% changed to the wrong word |
-| 670 real human misspellings with no surrounding context ([Birkbeck sets](https://norvig.com/spell-correct.html)) | 64% fixed automatically, 4.4% changed to the wrong word; the right word is offered 89% of the time |
-| 1,182 non-word misspellings in sentences written by schoolchildren ([Holbrook corpus](https://www.dcs.bbk.ac.uk/~ROGER/corpora.html)), a deliberately hard set | 41% fixed, 20% changed to the wrong word, 39% left; 35 of the 22,193 correct words around them changed (0.2%) |
+| Mistakes real people left in sentences they typed, on sentences the engine had never seen ([how it is scored](docs/BENCHMARKS.md#the-release-scorecard)) | 79% of the fixable mistakes that are not words fixed (1.3.0: 72%), 18% of the ones that are real words (1.3.0: 7%); 1.1 wrong changes per 1,000 words typed (1.3.0: 1.7) |
+| † Typing without looking: real sentences with a random slip in about 15% of the words, typed through a whole session. Eleven kinds of slip, harder than the 1.3.0 test: two slips in one word, a letter two places early, missing and doubled spaces | 70% of all slips fixed, 6.7% changed to the wrong word; of the slips that are not words, 83% fixed and 3.2% wrong; 17 of 21,737 correct words damaged |
+| Finger slips planted in the 6,000 most common words | 87% fixed automatically, 0.4% changed to the wrong word, the rest left alone; the right word is among the suggestions 98% of the time |
+| Long words (8+ letters) with one, two or three slips at once | 96%, 82% and 55% fixed; 0.2%, 2.0% and 2.1% changed to the wrong word |
+| 670 real human misspellings with no surrounding context ([Birkbeck sets](https://norvig.com/spell-correct.html)) | 70% fixed automatically, 3.2% changed to the wrong word; the right word is offered 90% of the time |
+| 1,200 non-word misspellings in sentences written by schoolchildren ([Holbrook corpus](https://www.dcs.bbk.ac.uk/~ROGER/corpora.html)), a deliberately hard set | 47% fixed, 17% changed to the wrong word, 36% left; 59 of the 22,360 correct words around them changed (0.3%) |
 | The 40,000 most common English words, typed correctly | none altered, apart from deliberate fixes such as *cant* → *can't* |
-| † 136,000 correctly typed words re-examined by the look-back pass | 12 wrongly changed (about 1 in 11,000) |
-| † 8,691 correct uses of *their/there*, *your/you're*, *its/it's* and the other easily confused words | none changed |
-| † Engine work per keystroke over a whole typing session | about 0.04 ms with suggestions hidden (the default), 0.08 ms with them shown as you type |
+| † 136,000 correctly typed words re-examined by the look-back pass | 81 wrongly changed (about 1 in 1,700; it does much more than in 1.3.0, where it was 1 in 11,000), and 80% of 20,000 planted slips end up right |
+| † 8,691 correct uses of *their/there*, *your/you're*, *its/it's* and the other easily confused words | 3 changed (all *loose/lose*) |
+| † Engine work per keystroke over a whole typing session | about 0.05 ms with suggestions hidden (the default), 0.09 ms with them shown as you type |
 
 Where it is weak: spellings by ear that are far from the real word ("wated" for "waited") are often missed or
 changed to a nearer word; a wrong word that is itself a word is only caught for a short list of easily confused words
@@ -140,7 +141,7 @@ changed to a nearer word; a wrong word that is itself a word is only caught for 
 *who's/whose*, *were/where/we're*), and only when the words around it make the right one clear; a slip in a
 word of one to three letters is fixed only when the word before makes it clear, so about a quarter of those are
 still left as typed; uncommon first names
-typed in lowercase are sometimes "corrected" (17% in the benchmark); and it only knows English. A capitalised
+typed in lowercase are sometimes "corrected" (12% in the benchmark); and it only knows English. A capitalised
 word it does not know in the middle of a sentence is taken for a name and left alone, unless it is a well-known
 misspelling (*Thier*).
 

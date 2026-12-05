@@ -67,14 +67,21 @@ and are left out.
 What "ready" means. `sandalphon-eval --real` prints it at the end of every run. Every change to the engine
 reports it on the development half; a release reports it on the half kept unseen.
 
-| | Target | 1.3.0 plus later fixes (development half) |
-|---|---|---|
-| Mistakes that are not words (`teh`, `wokrrd`), fixed, of those that can be fixed | about 85% | 65.2% of all of them |
-| Mistakes that are real words (`form` for `from`), fixed | about 25 to 30% | 9.9% |
-| Wrong changes per 1,000 words typed | 1 or fewer | 1.78 |
-| Correctly typed words damaged | 0.14% or less | 0.103% |
-| Engine time per key | never noticeable (flag anything near 1 ms) | 64 to 82 µs between runs on the same Mac |
-| Visible glitches in real apps | none | not yet measured |
+| | Target | 1.3.0 (unseen half) | 1.4.0 (unseen half) |
+|---|---|---|---|
+| Mistakes that are not words (`teh`, `wokrrd`), fixed, of those that can be fixed | about 85% | 71.5% | 79.3% (70.9% of all of them) |
+| Mistakes that are real words (`form` for `from`), fixed | about 25 to 30% | 7.3% | 17.8% |
+| Wrong changes per 1,000 words typed | 1 or fewer | 1.65 | 1.12 |
+| Correctly typed words damaged | 0.14% or less | 0.079% | 0.056% |
+| Engine time per key | never noticeable (flag anything near 1 ms) | | about 100 µs |
+| Visible glitches in real apps | none | | none in the apps listed in the README's "Where it works", checked by hand |
+
+Both columns are one run over the half kept unseen, read once for the release; 1.3.0 typed the same sentences
+and was scored by the same harness (`--as-given`). The wrong-change target is missed by a little. Of the 337
+correct words 1.4.0 changed there, 139 are misspellings in the reference sentences themselves that it corrected
+(`dont`, `importannce`), and 174 are two names in two sentences the file repeats (`dayne`, `scotty`); without
+the reference misspellings the figure would be about 0.89. On the development sentences held apart from
+learning, which repeat nothing, 1.4.0 scores 79.3% / 19.9% / 0.56 / 0.014%.
 
 How the third row is worked out: people leave about 20 mistakes in every 1,000 words they type (20.2 in this
 dataset). A wrong change is a mistake turned into a different wrong word, a correct word changed, or a word
