@@ -62,6 +62,17 @@ final class UserRepairTests: XCTestCase {
         XCTAssertEqual(d.again(), "the ", "nothing held either")
     }
 
+    func testTheAppsUndoTakesBackTheUseOfTheFix() {
+        // "the" typed once, then a fix to "the" that the app's own undo takes back: still one use, not saved.
+        let d = Desk()
+        d.type("the ")
+        d.again()
+        d.appUndo(showing: "teh ")
+        d.type("cat ")
+        XCTAssertEqual(d.engine.user.count("the"), 1)
+        XCTAssertNil(d.engine.user.persisted().words["the"])
+    }
+
     func testOneUndoIsNotForGood() {
         // Fixed, undone with Backspace, typed on: left alone for now, fixed again later, never "kept" by that.
         let d = Desk()

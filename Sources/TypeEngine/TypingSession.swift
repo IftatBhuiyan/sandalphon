@@ -297,6 +297,11 @@ public final class TypingSession {
         if original, !fixed || watch.typed.count > watch.replacement.count {
             // The app took the fix back. Not made again for now; what they type next says whether it stands.
             noteUndone(typed: watch.typed, replacement: watch.replacement, count: !watch.wasUndone)
+            // The fix was learned as a use of the word it put in; that use was never theirs. (The words before
+            // it are gone by now, so only the word itself is taken back: a phrase is saved only with its words.)
+            if !watch.wasUndone, learningEnabled {
+                for w in watch.replacement.split(separator: " ") { engine.unlearn(word: String(w), context: []) }
+            }
             if undone != nil, !dirty, normalize(word) == lastWord(watch.typed) { undone?.reopened = true }
             refresh()   // what was worked out for the word before it was held no longer applies
         } else if fixed, watch.wasUndone {
