@@ -856,11 +856,11 @@ enum Debug {
         guard enabled else { return }
         let line = message() + "\n"
         queue.async {
-            if let h = try? FileHandle(forWritingTo: url) {
-                h.seekToEndOfFile(); h.write(line.data(using: .utf8)!); try? h.close()
-            } else {
-                try? line.write(to: url, atomically: true, encoding: .utf8)
-            }
+            // Private to the user, and never through a link someone left in its place.
+            let fd = open(url.path, O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW, 0o600)
+            guard fd >= 0 else { return }
+            _ = line.withCString { write(fd, $0, strlen($0)) }
+            close(fd)
         }
     }
 }

@@ -180,10 +180,8 @@ public final class UserModel: Codable {
     /// from `takeUnsaved()`.
     public func write(to url: URL) {
         #if !os(WASI)
-        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         guard let data = try? JSONEncoder().encode(self) else { return }
-        try? data.write(to: url, options: [.atomic])
-        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        PrivateFile.write(data, to: url)
         // Kept out of Time Machine, so "Forget Everything" really does forget.
         var file = url
         var values = URLResourceValues()

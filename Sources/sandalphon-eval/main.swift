@@ -5,6 +5,7 @@ import SentenceJudge
 // Offline quality check for the engine: false positives on real words, recall on typos, and speed.
 // Usage: sandalphon-eval [dataDir] [--type "some text"]
 
+Experiments.enabled = true   // the SANDALPHON_... tuning knobs are for this tool only
 let args = CommandLine.arguments
 let dataDir = URL(fileURLWithPath: args.count > 1 && !args[1].hasPrefix("--") ? args[1] : "Data")
 let start = Date()

@@ -12,12 +12,12 @@ struct KeyboardModel {
     let firstLetterMultiplier: Float
     /// A letter typed too early: the cost of that stray key in the middle of a word, at its start, and how
     /// many letters ahead its real place may be.
-    static var early: Float = ProcessInfo.processInfo.environment["SANDALPHON_EARLY"].flatMap(Float.init) ?? 0.6
-    static var earlyFirst: Float = ProcessInfo.processInfo.environment["SANDALPHON_EARLY_FIRST"].flatMap(Float.init) ?? 0.84
+    static var early: Float = Experiments.string("SANDALPHON_EARLY").flatMap(Float.init) ?? 0.6
+    static var earlyFirst: Float = Experiments.string("SANDALPHON_EARLY_FIRST").flatMap(Float.init) ?? 0.84
     /// The longest word it is looked for in. In a longer one a repeated letter a few places on is ordinary
     /// spelling ("alate", "preprint").
     static let earlyMax = 4
-    static var earlyReach: Int = ProcessInfo.processInfo.environment["SANDALPHON_EARLY_REACH"].flatMap(Int.init) ?? 3
+    static var earlyReach: Int = Experiments.string("SANDALPHON_EARLY_REACH").flatMap(Int.init) ?? 3
 
     /// sub[intended * 27 + typed]
     let sub: [Float]
@@ -74,7 +74,7 @@ struct KeyboardModel {
         }
         self.sub = sub
         self.adjacent = adj
-        transposition = ProcessInfo.processInfo.environment["SANDALPHON_TRANS"].flatMap(Float.init) ?? 0.5
+        transposition = Experiments.string("SANDALPHON_TRANS").flatMap(Float.init) ?? 0.5
         firstLetterMultiplier = 1.4
         let n = alphabetSize, apostrophe = Int(apostropheCode)
         var omit = [Float](repeating: 0.9, count: n) + [Float](repeating: 0.5, count: n) + [Float](repeating: 0.9, count: 2 * n)

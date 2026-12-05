@@ -45,7 +45,7 @@ enum CasePattern {
     }
 }
 
-private func env(_ name: String) -> Float? { ProcessInfo.processInfo.environment[name].flatMap(Float.init) }
+private func env(_ name: String) -> Float? { Experiments.string(name).flatMap(Float.init) }
 
 /// Spelling correction, word completion and next-word prediction.
 /// Not thread-safe: call from one queue.
@@ -77,7 +77,7 @@ public final class Engine {
     /// Up to seven letters: one slip of the kind fingers actually make. A substitution between keys that are
     /// nowhere near each other does not qualify, which is what protects "uber" from becoming "user".
     var autoCostShort: Float = env("SANDALPHON_AUTOCOST") ?? 0.96
-    var swapFactor: Float = ProcessInfo.processInfo.environment["SANDALPHON_SWAP"].flatMap(Float.init) ?? 0.6
+    var swapFactor: Float = Experiments.string("SANDALPHON_SWAP").flatMap(Float.init) ?? 0.6
     var autoCostLong: Float = env("SANDALPHON_AUTOCOST_LONG") ?? 1.5
     var rareLimit: Float = -13.5
     /// Eight letters or more with several slips at once: allowed this much, plus a little per extra letter,
@@ -110,17 +110,17 @@ public final class Engine {
     /// the keyboard: for a typed word, the words it has stood for, with the log odds and the log of the count
     /// (`Data/slips.txt`). Look-back considers these beside the words a slip of the keys could explain.
     var slips: [Int32: [(meant: Int32, odds: Float, seen: Float)]] = [:]
-    static var lookBackRescue: Float = ProcessInfo.processInfo.environment["SANDALPHON_LB_RESCUE"].flatMap(Float.init) ?? 0.85
-    static var lookBackVeto: Float = ProcessInfo.processInfo.environment["SANDALPHON_LB_VETO"].flatMap(Float.init) ?? 0
-    static var nameRescue: Float = ProcessInfo.processInfo.environment["SANDALPHON_NAME_RESCUE"].flatMap(Float.init) ?? 0.97
-    static var nameRescueAny: Float = ProcessInfo.processInfo.environment["SANDALPHON_NAME_ANY"].flatMap(Float.init) ?? 0.99
-    static var sentenceRescue: Float = ProcessInfo.processInfo.environment["SANDALPHON_SENTENCE_RESCUE"].flatMap(Float.init) ?? 0.94
+    static var lookBackRescue: Float = Experiments.string("SANDALPHON_LB_RESCUE").flatMap(Float.init) ?? 0.85
+    static var lookBackVeto: Float = Experiments.string("SANDALPHON_LB_VETO").flatMap(Float.init) ?? 0
+    static var nameRescue: Float = Experiments.string("SANDALPHON_NAME_RESCUE").flatMap(Float.init) ?? 0.97
+    static var nameRescueAny: Float = Experiments.string("SANDALPHON_NAME_ANY").flatMap(Float.init) ?? 0.99
+    static var sentenceRescue: Float = Experiments.string("SANDALPHON_SENTENCE_RESCUE").flatMap(Float.init) ?? 0.94
     /// Below this in the plain look-back decision, the reader of sentences is not asked at all: it costs a few
     /// milliseconds, and it would not carry such a case over the line.
-    static var sentenceFloor: Float = ProcessInfo.processInfo.environment["SANDALPHON_SENTENCE_FLOOR"].flatMap(Float.init) ?? 0.3
+    static var sentenceFloor: Float = Experiments.string("SANDALPHON_SENTENCE_FLOOR").flatMap(Float.init) ?? 0.3
     static let slipCost: Float = 1.5
-    static var acceptRescue: Float = ProcessInfo.processInfo.environment["SANDALPHON_RESCUE"].flatMap(Float.init) ?? 0.9
-    static var acceptVeto: Float = ProcessInfo.processInfo.environment["SANDALPHON_VETO"].flatMap(Float.init) ?? 0.5
+    static var acceptRescue: Float = Experiments.string("SANDALPHON_RESCUE").flatMap(Float.init) ?? 0.9
+    static var acceptVeto: Float = Experiments.string("SANDALPHON_VETO").flatMap(Float.init) ?? 0.5
     var midSlipsFrom: Int = 5
     var midSlipsMargin: Float = 2
     var midSlipsCommon: Float = -12
@@ -173,7 +173,7 @@ public final class Engine {
                 if parts.count == 2 { phrases[String(parts[0])] = String(parts[1]) }
             }
         }
-        if ProcessInfo.processInfo.environment["SANDALPHON_NO_ACCEPT"] == nil {
+        if Experiments.string("SANDALPHON_NO_ACCEPT") == nil {
             acceptModel = AcceptModel(url: dataDirectory.appendingPathComponent("decision.txt"))
             lookBackModel = AcceptModel(url: dataDirectory.appendingPathComponent("lookback.txt"))
             sentenceModel = AcceptModel(url: dataDirectory.appendingPathComponent("lookback_sentence.txt"))
@@ -197,11 +197,11 @@ public final class Engine {
                 slips[a, default: []].append((b, log((n + 1) / (total + 100)), log(1 + n)))
             }
         }
-        if let v = ProcessInfo.processInfo.environment["SANDALPHON_ALPHA"].flatMap(Float.init) { alpha = v }
-        if let v = ProcessInfo.processInfo.environment["SANDALPHON_GAMMA"].flatMap(Float.init) { gamma = v }
-        if let v = ProcessInfo.processInfo.environment["SANDALPHON_MARGIN"].flatMap(Float.init) { margin = v }
-        if let v = ProcessInfo.processInfo.environment["SANDALPHON_SHORT"].flatMap(Float.init) { shortFactor = v }
-        if let v = ProcessInfo.processInfo.environment["SANDALPHON_RARE"].flatMap(Float.init) { rareLimit = v }
+        if let v = Experiments.string("SANDALPHON_ALPHA").flatMap(Float.init) { alpha = v }
+        if let v = Experiments.string("SANDALPHON_GAMMA").flatMap(Float.init) { gamma = v }
+        if let v = Experiments.string("SANDALPHON_MARGIN").flatMap(Float.init) { margin = v }
+        if let v = Experiments.string("SANDALPHON_SHORT").flatMap(Float.init) { shortFactor = v }
+        if let v = Experiments.string("SANDALPHON_RARE").flatMap(Float.init) { rareLimit = v }
     }
 
     // MARK: - Language model
@@ -917,8 +917,8 @@ public final class Engine {
 
     // MARK: - Second thoughts
 
-    var retroMarginKnown: Float = ProcessInfo.processInfo.environment["SANDALPHON_RETRO_KNOWN"].flatMap(Float.init) ?? 10.0
-    var retroMarginUnknown: Float = ProcessInfo.processInfo.environment["SANDALPHON_RETRO_UNKNOWN"].flatMap(Float.init) ?? 3.0
+    var retroMarginKnown: Float = Experiments.string("SANDALPHON_RETRO_KNOWN").flatMap(Float.init) ?? 10.0
+    var retroMarginUnknown: Float = Experiments.string("SANDALPHON_RETRO_UNKNOWN").flatMap(Float.init) ?? 3.0
 
     /// Looks again at a word now that the words after it are known.
     ///
@@ -946,7 +946,7 @@ public final class Engine {
     var confusableRight = Int(env("SANDALPHON_CONF_RIGHT") ?? 2)
     /// How many times the replacement must have been seen with both neighbours at once ("going to lose you").
     var confusableSpan: Float = env("SANDALPHON_CONF_SPAN") ?? 1
-    var confusableEnabledSets: Set<String>? = ProcessInfo.processInfo.environment["SANDALPHON_CONF_SETS"]
+    var confusableEnabledSets: Set<String>? = Experiments.string("SANDALPHON_CONF_SETS")
         .map { Set($0.split(separator: ",").map(String.init)) }
 
     /// Whether `word` belongs to one of the confusable sets.
