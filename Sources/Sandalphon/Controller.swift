@@ -55,6 +55,7 @@ final class Controller {
     private var handsOff = false          // secure or search field, or a field of an excluded app
     private var lastFocusCheck: TimeInterval = 0
     private var field: AXUIElement?        // the field the session's text belongs to
+    private var trust = FieldTrust()       // whether reads of that field follow the typing (not in Google Docs)
     private var excludedOwner = false      // the focused field belongs to an excluded app (a panel)
     private var singleLine = false
     private var shortcuts: [String: String] = [:]
@@ -444,7 +445,7 @@ final class Controller {
             let info = self.reader.read()
             self.onKeyThread {
                 guard gen == self.generation, let session = self.session else { return }
-                self.noteField(info)
+                let info = self.noteField(info)
                 if self.handsOff { return }
                 let anchor = self.anchor(for: info)
                 var items: [Suggestion] = []
@@ -595,7 +596,7 @@ final class Controller {
             let info = self.reader.read()
             self.onKeyThread {
                 guard gen == self.generation, let session = self.session else { return }
-                self.noteField(info)
+                let info = self.noteField(info)
                 guard !self.handsOff else { return NSSound.beep() }
                 let seen = info?.textBefore?.replacingOccurrences(of: "\u{2019}", with: "'")
                     .replacingOccurrences(of: "\u{00A0}", with: " ")
@@ -619,7 +620,7 @@ final class Controller {
             let info = self.reader.read()
             self.onKeyThread {
                 guard gen == self.generation else { return }
-                self.noteField(info)
+                let info = self.noteField(info)
                 // Browsers store runs of spaces as non-breaking spaces.
                 guard !self.handsOff, let session = self.session, let word = session.doubleSpaceCandidate,
                       info?.selectionLength == 0,
@@ -666,11 +667,11 @@ final class Controller {
             self.onKeyThread {
                 // While hands-off, a newer key must not stop us noticing that focus has moved to a normal field.
                 if gen != self.generation, self.handsOff, info != nil {
-                    self.noteField(info)
+                    _ = self.noteField(info)
                     if !self.handsOff { self.session?.reset() } // start afresh, reading the field on the next key
                 }
                 guard gen == self.generation, let session = self.session else { return }
-                self.noteField(info)
+                let info = self.noteField(info)
                 if self.handsOff { return }
                 let usable = info?.selectionLength == 0 ? info?.textBefore : nil
                 if usable == nil && self.blind { return } // still nothing to go on; keep the hands-off state
@@ -694,7 +695,9 @@ final class Controller {
         }
     }
 
-    private func noteField(_ info: FocusInfo?) {
+    /// Notes which field has focus and what kind it is. Returns the read as far as it can be believed: the text
+    /// of a field that does not follow the typing is left out.
+    private func noteField(_ info: FocusInfo?) -> FocusInfo? {
         // A failed read says nothing about where focus is; inside an excluded app's panel, stay out until a
         // read shows focus has left it.
         // Focus can move to another field with no click, key or app switch (a page or app can do it). What is
@@ -702,14 +705,19 @@ final class Controller {
         if let element = info?.element {
             if let known = field, !CFEqual(known, element) { session?.reset() }
             field = element
+            trust.moved(to: Int(bitPattern: CFHash(element)))
         }
-        if info == nil && excludedOwner { return }
+        if info == nil && excludedOwner { return info }
         excludedOwner = info.map { settings.isExcluded($0.ownerBundleID) } ?? false
         handsOff = excludedOwner || (info.map { $0.isSecure || $0.isSearch } ?? false)
         singleLine = info?.isSingleLine ?? false
         session?.capitalizeFieldStart = !singleLine
         // Line breaks in a shortcut are typed only into a field known to take them.
         session?.multiline = info.map { !$0.isSingleLine } ?? false
+        guard var believed = info, let element = info?.element, !trust.trusts(Int(bitPattern: CFHash(element))) else { return info }
+        believed.textBefore = nil
+        believed.selectedText = nil
+        return believed
     }
 
     /// Runs once the key has been released to the app: compute suggestions, then locate the caret and
@@ -731,7 +739,7 @@ final class Controller {
             let info = self.reader.read()
             self.onKeyThread {
                 guard gen == self.generation, let session = self.session else { return }
-                self.noteField(info)
+                let info = self.noteField(info)
                 if self.handsOff {
                     session.seed(textBeforeCaret: nil)
                     self.hidePanel()
@@ -740,16 +748,21 @@ final class Controller {
                 if let text = info?.textBefore {
                     let seen = text.replacingOccurrences(of: "\u{2019}", with: "'")
                     let expected = session.word.replacingOccurrences(of: "\u{2019}", with: "'")
+                    let id = info?.element.map { Int(bitPattern: CFHash($0)) }
                     if info?.selectionLength != 0 || !seen.hasSuffix(expected) {
                         if attempt == 0 {
                             self.verify(generation: gen, attempt: 1) // the app may just be slow to draw the key
                         } else {
+                            // The same answer each time, whatever is typed: the keys go somewhere this field
+                            // does not show (Google Docs). Once seen enough, its text is taken as unknown.
+                            if let id, info?.selectionLength == 0 { self.trust.mismatch(field: id, text: seen) }
                             Debug.log("mismatch: hands off (selection=\(info?.selectionLength ?? -1))")
                             session.seed(textBeforeCaret: nil)        // not what we expected: hands off
                             self.hidePanel()
                         }
                         return
                     }
+                    if let id, !expected.isEmpty { self.trust.matched(field: id) }
                 }
                 // A revision of an earlier word is only allowed once the field is known to end with exactly
                 // what we believe was typed.
