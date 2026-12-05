@@ -409,8 +409,9 @@ public final class Engine {
     /// were computed along the way, so callers do not search twice.
     private func decide(typed: String, lower: String, t: [UInt8], pattern: CasePattern, ctx: Ctx,
                         cands: inout [Candidate]?, ownFixes: Bool = true) -> String? {
-        if pattern == .mixed || pattern == .upper { return nil }
+        if pattern == .upper { return nil }
         if leftAlone(lower) { return nil }
+        if pattern == .mixed { return shiftHeld(typed: typed, lower: lower, t: t, ctx: ctx) }
         if let fixed = overrides[lower] {
             if lower == "ill" {
                 guard let prev = ctx.prev, prev != Lexicon.startToken, !illContexts.contains(prev) else { return nil }
@@ -790,6 +791,30 @@ public final class Engine {
             Float(min(zip(lower.utf8, best.key.utf8).filter { $0 != $1 }.count, 8)),
             lower.utf8.last == best.key.utf8.last ? 1 : 0,
         ]
+    }
+
+    /// Shift held a moment too long: two capitals, then only small letters ("HOpefuly", "THe"). Taken as the word
+    /// with one capital, and fixed only to a word that is written that way or to what the rules would make of the
+    /// word typed with one capital. Anything else mixed ("OAuth", "iPhone", "McDonald") is left as typed.
+    private func shiftHeld(typed: String, lower: String, t: [UInt8], ctx: Ctx) -> String? {
+        let s = Array(typed.unicodeScalars)
+        // (One small letter is enough for a very common word, "THe", "ANd"; not for the "s" of a plural, "IDs", or a
+        // unit, "GHz".)
+        let small = s.dropFirst(2).filter { $0.properties.isLowercase }.count
+        guard s.count >= 3, s[0].properties.isUppercase, s[1].properties.isUppercase,
+              s.dropFirst(2).allSatisfy({ $0.properties.isLowercase || $0 == "'" }),
+              small >= 2 || (small == 1 && s.count == 3 && s[2] != "s"
+                                && lexicon.index[lower].map { lexicon.logP[Int($0)] > -8 } == true),
+              user.casing[lower] == nil else { return nil }
+        let once = String(typed.prefix(1)) + typed.dropFirst().lowercased()
+        if let i = lexicon.index[lower] {
+            let display = lexicon.displayForm(i)
+            // A word with a capital inside it ("iPhone") is written its own way: leave it to the person.
+            guard display.dropFirst().allSatisfy({ !$0.isUppercase }) else { return nil }
+            return differing(CasePattern.capitalized.apply(to: display), from: typed)
+        }
+        var cands: [Candidate]?
+        return decide(typed: once, lower: lower, t: t, pattern: .capitalized, ctx: ctx, cands: &cands)
     }
 
     /// A word with each run of one letter written once ("tarrifs" and "tariffs" are both "tarifs").

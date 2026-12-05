@@ -829,6 +829,18 @@ final class TypingTests: XCTestCase {
                        "He asked me to send the report to you today ")
     }
 
+    func testShiftHeldTooLong() {
+        // Two capitals, then small letters: shift held a moment too long.
+        let s = session()
+        XCTAssertEqual(s.simulate(typing: "THe end "), "The end ")
+        XCTAssertEqual(s.simulate(typing: "HOpefuly it works "), "Hopefully it works ")
+        // Written that way on purpose: left as typed.
+        for (text, word) in [("we use OAuth here ", "OAuth"), ("the IDs are here ", "IDs"), ("a 5 GHz radio ", "GHz"),
+                             ("my PCs are old ", "PCs")] {
+            XCTAssertTrue(s.simulate(typing: text).contains(" \(word) "), word)
+        }
+    }
+
     func testDecisionTableIsChecked() throws {
         func model(_ text: String) throws -> AcceptModel? {
             let url = FileManager.default.temporaryDirectory.appendingPathComponent("decision-\(UUID().uuidString).txt")
