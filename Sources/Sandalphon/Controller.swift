@@ -58,6 +58,8 @@ final class Controller {
     private var field: AXUIElement?        // the field the session's text belongs to
     private var trust = FieldTrust()       // whether reads of that field follow the typing (not in Google Docs)
     private var fieldSerial = 0            // changes whenever the field does
+    /// The field a look-back fix was checked against; the fix goes in only while focus is still there.
+    private var retroField: AXUIElement?
     private var excludedOwner = false      // the focused field belongs to an excluded app (a panel)
     private var singleLine = false
     private var shortcuts: [String: String] = [:]
@@ -174,7 +176,9 @@ final class Controller {
             let url = self.userModelURL
             // Always through the queue, so `done` also waits for any earlier write still under way.
             self.saveQueue.async {
-                if let copy, let url { copy.write(to: url) }
+                if let copy, let url, !copy.write(to: url) {
+                    self.onKeyThread { self.session?.engine.user.markUnsaved() }   // tried again at the next save
+                }
                 done?()
             }
         }
@@ -189,14 +193,23 @@ final class Controller {
         }
     }
 
-    func forgetLearned() {
+    /// Forgets everything learned, in memory and on disk. `done` (main thread) says whether the file is really
+    /// gone or empty: if the disk refused both the write and the removal, the old file is still there.
+    func forgetLearned(done: @escaping (Bool) -> Void) {
+        guard runLoop != nil else { return done(false) }
         onKeyThread {
-            guard let url = self.userModelURL, let s = self.session else { return }
+            guard let url = self.userModelURL, let s = self.session else { return DispatchQueue.main.async { done(false) } }
             s.forgetEverything()
             s.engine.user.clear()
+            let empty = s.engine.user.takeUnsaved()
+            self.caretMoved()   // also takes the recent corrections off the menu
             // On the same queue as every other write, so an older copy can never land after this one.
-            if let empty = s.engine.user.takeUnsaved() { self.saveQueue.async { empty.write(to: url) } }
-            self.caretMoved()
+            self.saveQueue.async {
+                var gone = empty?.write(to: url) ?? !FileManager.default.fileExists(atPath: url.path)
+                if !gone { gone = unlink(url.path) == 0 || errno == ENOENT }
+                if !gone { self.onKeyThread { self.session?.engine.user.markUnsaved() } }
+                DispatchQueue.main.async { done(gone) }
+            }
         }
     }
 
@@ -389,10 +402,17 @@ final class Controller {
         // A revision to an earlier word that has been checked against the field goes in now, ahead of this
         // key, so it can never interleave with what is being typed.
         var held = false
-        if let fix = session.takeRetro() {
-            inject(fix)
-            shimmer(over: fix)
-            held = true
+        if session.retroIsConfirmed {
+            // Checked against one field, typed a moment later: only if focus is still in that field. A page can
+            // move focus with no key or click, and the text typed again must never land somewhere else.
+            if let checked = retroField, FocusReader.focusIs(checked), let fix = session.takeRetro() {
+                inject(fix)
+                shimmer(over: fix, in: checked)
+                held = true
+            } else {
+                session.confirmRetro(matches: false)
+            }
+            retroField = nil
         }
         if session.kind(of: ch) == .delimiter {
             requested = false
@@ -493,11 +513,11 @@ final class Controller {
     private var shimmerEpoch = 0                       // key thread; moves on whenever the caret may have moved
 
     /// Shimmers the letters of the word a look-back fix has just changed, where the app reports its position.
-    private func shimmer(over fix: TypingSession.RetroFix) {
+    private func shimmer(over fix: TypingSession.RetroFix, in field: AXUIElement) {
         guard settings.shimmer, !fix.insert.isEmpty else { return }
         let epoch = shimmerEpoch
         axQueue.asyncAfter(deadline: .now() + 0.06) {
-            guard let found = self.reader.bounds(of: fix.insert, followedBy: fix.tail, endingBack: fix.back) else { return }
+            guard let found = self.reader.bounds(of: fix.insert, followedBy: fix.tail, endingBack: fix.back, in: field) else { return }
             self.onKeyThread {
                 // A click or a switch of app since then: the word is no longer where it was found.
                 guard epoch == self.shimmerEpoch else { return }
@@ -776,7 +796,9 @@ final class Controller {
                 if let tail = session.pendingRetroTail {
                     let seen = info?.textBefore?.replacingOccurrences(of: "\u{2019}", with: "'")
                         .replacingOccurrences(of: "\u{00A0}", with: " ")
-                    session.confirmRetro(matches: seen?.hasSuffix(tail.replacingOccurrences(of: "\u{2019}", with: "'")) ?? false)
+                    let matches = seen?.hasSuffix(tail.replacingOccurrences(of: "\u{2019}", with: "'")) ?? false
+                    self.retroField = matches ? info?.element : nil
+                    session.confirmRetro(matches: matches && self.retroField != nil)
                 }
                 let anchor = self.anchor(for: info)
                 Debug.log("verify role=\(info?.role ?? "-") caret=\(info?.caret.map { "\($0)" } ?? "nil") frame=\(info?.frame.map { "\($0)" } ?? "nil") text=\(info?.textBefore != nil) items=\(session.suggestions.count)")
@@ -845,10 +867,25 @@ final class Controller {
     }
 }
 
-/// Optional diagnostics (`defaults write app.sandalphon.Sandalphon debugLog -bool true`).
-/// Records geometry and state only, never the text being typed.
+/// Diagnostics for development. Not in the app people install: only a build made with
+/// `scripts/build-app.sh --diagnostics` has it, and there it is switched on with
+/// `defaults write app.sandalphon.Sandalphon debugLog -bool true`. Records geometry and state, never the text
+/// being typed. Every other build removes a log an older version may have left.
+#if !SANDALPHON_DIAGNOSTICS
+enum Debug {
+    static let enabled = false
+    @inline(__always) static func log(_ message: @autoclosure () -> String) {}
+
+    /// Versions up to 1.3 could be told to keep a log of where keys came from and where the caret was.
+    static func retire() {
+        UserDefaults.standard.removeObject(forKey: "debugLog")
+        unlink(FileManager.default.temporaryDirectory.appendingPathComponent("sandalphon-debug.log").path)
+    }
+}
+#else
 enum Debug {
     static let enabled = UserDefaults.standard.bool(forKey: "debugLog")
+    static func retire() {}
     private static let url = FileManager.default.temporaryDirectory.appendingPathComponent("sandalphon-debug.log")
     private static let queue = DispatchQueue(label: "sandalphon.debug")
 
@@ -864,6 +901,7 @@ enum Debug {
         }
     }
 }
+#endif
 
 /// One run of the right-click service: its state lives on the key thread, its result is handed to the caller.
 private final class ServiceJob {

@@ -5,6 +5,7 @@
 #   scripts/build-app.sh --install    also copy to /Applications and (re)launch
 #   scripts/build-app.sh --universal  Apple silicon + Intel (used for releases)
 #   scripts/build-app.sh --notarize   submit the DMG to Apple and staple the ticket
+#   scripts/build-app.sh --diagnostics  a development build that can keep a debug log (never notarized or released)
 #
 # Signing: uses the first "Developer ID Application" identity in the keychain, or $SANDALPHON_SIGN_IDENTITY.
 # Without one the app is ad-hoc signed, which works locally but loses the Accessibility grant on every rebuild.
@@ -13,12 +14,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-INSTALL=0; UNIVERSAL=0; NOTARIZE=0
+INSTALL=0; UNIVERSAL=0; NOTARIZE=0; DIAGNOSTICS=0
 for arg in "$@"; do
   case "$arg" in
     --install) INSTALL=1 ;;
     --universal) UNIVERSAL=1 ;;
     --notarize) NOTARIZE=1 ;;
+    --diagnostics) DIAGNOSTICS=1 ;;
     *) echo "unknown option: $arg" >&2; exit 2 ;;
   esac
 done
@@ -27,8 +29,10 @@ VERSION="$(cat VERSION)"
 BUILD="${SANDALPHON_BUILD:-$(git rev-list --count HEAD 2>/dev/null || echo 1)}"
 REPO="${SANDALPHON_REPO:-IftatBhuiyan/sandalphon}"
 
+if [[ $DIAGNOSTICS == 1 && $NOTARIZE == 1 ]]; then echo "a diagnostics build is never notarized" >&2; exit 2; fi
 ARCHS=()
 [[ $UNIVERSAL == 1 ]] && ARCHS=(--arch arm64 --arch x86_64)
+[[ $DIAGNOSTICS == 1 ]] && ARCHS+=(-Xswiftc -DSANDALPHON_DIAGNOSTICS)
 swift build -c release --product Sandalphon ${ARCHS[@]+"${ARCHS[@]}"}
 BIN="$(swift build -c release --product Sandalphon ${ARCHS[@]+"${ARCHS[@]}"} --show-bin-path)/Sandalphon"
 SPARKLE=.build/artifacts/sparkle/Sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework

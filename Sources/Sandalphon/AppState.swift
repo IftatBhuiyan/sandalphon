@@ -40,7 +40,7 @@ final class AppState: ObservableObject {
 
     /// Checks GitHub for new releases. Only started in a real app bundle with a feed configured.
     let updater: SPUStandardUpdaterController? = Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") != nil
-        ? SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil) : nil
+        ? SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: UpdateFeed.shared, userDriverDelegate: nil) : nil
     @Published var automaticUpdates = true
     /// Text shortcuts, saved to `ShortcutStore.url` whenever they change.
     @Published var shortcuts: [Shortcut] = ShortcutStore.load()
@@ -276,7 +276,26 @@ final class AppState: ObservableObject {
     }
 
     func forgetLearned() {
-        controller.forgetLearned()
-        learnedWords = 0
+        let url = userModelURL
+        controller.forgetLearned { [weak self] gone in
+            if gone { self?.learnedWords = 0; return }
+            // Never say it is forgotten while the file is still there.
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "The learned words could not be erased from the disk"
+            alert.informativeText = "Sandalphon has forgotten them for now, but the file is still there and will be read again at the next start. Move it to the Trash yourself."
+            alert.addButton(withTitle: "Show in Finder")
+            alert.addButton(withTitle: "OK")
+            if alert.runModal() == .alertFirstButtonReturn { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+        }
+    }
+}
+
+/// Updates are looked for at the address built into the app, and nowhere else. Sparkle would otherwise use a
+/// feed address left in the app's preferences, which any program run by the same person can write.
+final class UpdateFeed: NSObject, SPUUpdaterDelegate {
+    static let shared = UpdateFeed()
+    func feedURLString(for updater: SPUUpdater) -> String? {
+        Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") as? String
     }
 }

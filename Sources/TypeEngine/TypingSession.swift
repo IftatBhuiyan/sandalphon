@@ -85,7 +85,19 @@ public final class TypingSession {
     public var lazySuggestions = false
     private var lastCorrection: (original: String, replacement: String, delimiter: String, shortcut: Bool)?
     /// Everything typed since the last whitespace, punctuation included, for matching shortcut keys.
-    private var rawToken = ""
+    private var rawToken = "" {
+        didSet {
+            // How much of it came from keys pressed here. One more character is a key; one fewer is Backspace;
+            // anything else is the session putting back what was typed before (an undo of its own change).
+            if rawToken.isEmpty { rawTyped = 0 }
+            else if rawToken.count == oldValue.count + 1, rawToken.hasPrefix(oldValue) { rawTyped += 1 }
+            else if rawToken.count < oldValue.count, oldValue.hasPrefix(rawToken) { rawTyped = min(rawTyped, rawToken.count) }
+            else { rawTyped = rawToken.count }
+        }
+    }
+    /// The number of characters of `rawToken` typed here. A shortcut is expanded only when all of its key was:
+    /// text that was already in the field (a page can put it there) never sets one off.
+    private var rawTyped = 0
     /// A finished word typed here that the user has gone back into with Backspace, and the word typed here just
     /// before it (or the start of a sentence). If they turn "kalendr" into "calendar" and finish it, that repair
     /// is learned. Dropped at the next whitespace or punctuation, on deleting past the word's start, and whenever
@@ -219,6 +231,9 @@ public final class TypingSession {
         appUndoWatch = nil
         appUndoRecent = nil
         engine.forgetSession()
+        // The list of recent corrections holds words they typed: gone too, so none can be learned back from it.
+        history = []
+        historyVersion += 1
         resetState()
     }
 
@@ -340,6 +355,7 @@ public final class TypingSession {
     /// Re-establishes state from the text before the caret, or (nil) from nothing at all,
     /// in which case the session stays hands-off until the next whitespace.
     public func seed(textBeforeCaret: String?) {
+        let typed = rawToken, typedCount = rawTyped   // what the keys here typed, for shortcut keys
         // (An undone fix whose word they have just stepped back into is carried across this reading.)
         if undone?.awaitingSeed == true { resetState() } else { reset() }
         needsSeed = false
@@ -378,6 +394,8 @@ public final class TypingSession {
             before = tail[..<i]
         }
         rawToken = token.count <= 64 ? String(token) : ""
+        // Read from the field: only what the keys here are known to have typed counts as typed.
+        rawTyped = rawToken == typed ? typedCount : 0
         rawTokenBroken = false
         while let f = token.first, TypingSession.openers.contains(f) { token = token.dropFirst() }
         if token.isEmpty {
@@ -699,7 +717,7 @@ public final class TypingSession {
 
     /// A shortcut key just finished: replace it with its text, then deliver the key that ended it.
     private func expandShortcut(before ch: Character) -> Edit? {
-        guard !shortcuts.isEmpty, !rawToken.isEmpty, var text = shortcuts[rawToken] else { return nil }
+        guard !shortcuts.isEmpty, !rawToken.isEmpty, rawTyped == rawToken.count, var text = shortcuts[rawToken] else { return nil }
         if !multiline {
             // Every kind of line break, so nothing in a shortcut can submit a one-line field.
             text = String(text.map { $0.isNewline ? " " : $0 })
@@ -920,6 +938,9 @@ public final class TypingSession {
     public var pendingRetroTail: String? {
         retroPending != nil && !retroConfirmed ? String(doc.suffix(100)) : nil
     }
+
+    /// A revision has been checked against the field and waits for the next key.
+    public var retroIsConfirmed: Bool { retroConfirmed && retroPending != nil }
 
     /// The caller compared `pendingRetroTail` with the real field.
     public func confirmRetro(matches: Bool) {

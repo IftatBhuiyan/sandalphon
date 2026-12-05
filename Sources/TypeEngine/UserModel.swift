@@ -163,7 +163,7 @@ public final class UserModel: Codable {
         #if os(WASI)
         return // the web demo keeps nothing
         #else
-        takeUnsaved()?.write(to: url)
+        if let copy = takeUnsaved(), !copy.write(to: url) { dirty = true }
         #endif
     }
 
@@ -178,17 +178,24 @@ public final class UserModel: Codable {
 
     /// Writes this model to `url`. Slow (encoding and disk), so the app does it off the key thread, on a copy
     /// from `takeUnsaved()`.
-    public func write(to url: URL) {
-        #if !os(WASI)
-        guard let data = try? JSONEncoder().encode(self) else { return }
-        PrivateFile.write(data, to: url)
+    /// False if the disk refused: what is in the file is then still the older copy.
+    @discardableResult
+    public func write(to url: URL) -> Bool {
+        #if os(WASI)
+        return false
+        #else
+        guard let data = try? JSONEncoder().encode(self), PrivateFile.write(data, to: url) else { return false }
         // Kept out of Time Machine, so "Forget Everything" really does forget.
         var file = url
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         try? file.setResourceValues(values)
+        return true
         #endif
     }
+
+    /// A write of the copy from `takeUnsaved()` failed: it is tried again at the next save.
+    public func markUnsaved() { dirty = true }
 
     /// Forgets everything learned.
     public func clear() {

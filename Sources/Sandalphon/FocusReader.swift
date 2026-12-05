@@ -89,13 +89,18 @@ final class FocusReader {
     /// Where on screen `word` stands, when it ends about `back` characters before the caret. A few more keys
     /// may have been typed since `back` was counted, so nearby positions are tried and the text is checked.
     /// Nil if the app does not report positions (most web content) or the word is not found there.
-    func bounds(of word: String, followedBy tail: String, endingBack back: Int) -> (rect: CGRect, font: NSFont?)? {
+    /// Only in `field`, the one the change was made in: if focus has gone elsewhere, nothing there is read.
+    func bounds(of word: String, followedBy tail: String, endingBack back: Int, in field: AXUIElement) -> (rect: CGRect, font: NSFont?)? {
         var found = attribute(system, kAXFocusedUIElementAttribute as String)
         if found == nil, frontPID != 0 {
             found = attribute(AXUIElementCreateApplication(frontPID), kAXFocusedUIElementAttribute as String)
         }
-        guard let focused = found, CFGetTypeID(focused) == AXUIElementGetTypeID() else { return nil }
+        guard let focused = found, CFGetTypeID(focused) == AXUIElementGetTypeID(), CFEqual(focused, field) else { return nil }
         let el = focused as! AXUIElement
+        var kind = FocusInfo()
+        kind.role = attribute(el, kAXRoleAttribute as String) as? String
+        kind.subrole = attribute(el, kAXSubroleAttribute as String) as? String
+        guard !kind.isSecure else { return nil }
         guard let sel = attribute(el, kAXSelectedTextRangeAttribute as String), CFGetTypeID(sel) == AXValueGetTypeID() else { return nil }
         var range = CFRange()
         guard AXValueGetValue(sel as! AXValue, .cfRange, &range), range.length == 0 else { return nil }
@@ -121,6 +126,20 @@ final class FocusReader {
             return (flipped(b), font)
         }
         return nil
+    }
+
+    /// Whether focus is in `field` at this moment. Asked on the key thread just before text that was checked
+    /// against that field is typed again, so it waits a twentieth of a second at most; no answer counts as no.
+    /// (A switch to another app is seen separately, and drops the change before it gets here.)
+    static func focusIs(_ field: AXUIElement) -> Bool {
+        var pid: pid_t = 0
+        guard AXUIElementGetPid(field, &pid) == .success else { return false }
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.05)
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute as CFString, &value) == .success,
+              let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return false }
+        return CFEqual(value, field)
     }
 
     private var lastPage: (element: AXUIElement, page: String?)?

@@ -595,6 +595,38 @@ final class TypingTests: XCTestCase {
         XCTAssertEqual(s.simulate(typing: "we rsync photos "), "we rsync photos ")
     }
 
+    func testAShortcutKeyAlreadyInTheFieldIsNotSetOff() {
+        // A web page can put the key in a field itself. A space after it must not hand the page the text saved
+        // under that key: every character of the key has to come from keys pressed here.
+        let s = session()
+        s.capitalizeSentences = false
+        s.shortcuts = [";addr": "1 Infinite Loop", "omw": "on my way"]
+        s.seed(textBeforeCaret: "ship to ;addr")
+        XCTAssertNil(s.delimiter(" "))
+        // Half put there, half typed: still not theirs.
+        s.seed(textBeforeCaret: "ship to ;ad")
+        var buffer = "ship to ;ad"
+        for ch in "dr " { s.type(ch, into: &buffer) }
+        XCTAssertEqual(buffer, "ship to ;addr ")
+        // Typed here in full, with the field read in between (as happens after every key): expands.
+        s.seed(textBeforeCaret: "")
+        buffer = ""
+        for ch in "om" { s.type(ch, into: &buffer) }
+        s.seed(textBeforeCaret: buffer)
+        for ch in "w " { s.type(ch, into: &buffer) }
+        XCTAssertEqual(buffer, "on my way ")
+    }
+
+    func testForgetEverythingEmptiesTheListOfRecentCorrections() {
+        let s = session()
+        _ = s.simulate(typing: "teh end ")
+        XCTAssertFalse(s.history.isEmpty)
+        let version = s.historyVersion
+        s.forgetEverything()
+        XCTAssertTrue(s.history.isEmpty)
+        XCTAssertNotEqual(s.historyVersion, version)
+    }
+
     func testReopenedWordKeepsItsShortcutState() {
         let s = session()
         s.capitalizeSentences = false

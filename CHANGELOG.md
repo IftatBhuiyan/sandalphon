@@ -42,6 +42,21 @@ All notable changes to Sandalphon are recorded here. The format follows
   already in the field is no longer learned when all you typed after it was a space.
 - Text shortcuts, undo from anywhere and two-word fixes: fixes from independent reviews.
 
+### Security
+From a security review of the whole app before this release:
+- A text shortcut expands only when every character of its key was typed by you. A key that was already in
+  the field, where a web page could have put it, no longer sets it off.
+- A fix to an earlier word goes in only if focus is still in the field it was checked against. A page that
+  moved focus in between could otherwise have had a few words from the other field typed into its own.
+- The optional debug log is no longer part of the app. It never held text, but it could be switched on by
+  another program and recorded where keys came from; a log left by an older version is removed at start.
+- Forget Everything also empties the list of recent corrections, and says so if the disk refuses to erase
+  the file instead of reporting it forgotten.
+- The saved files are private from the moment they are created (not a moment after), their folder is private
+  too, and they are never written through a link left in their place.
+- The app ignores its environment and a feed address left in its preferences: how it corrects and where it
+  looks for updates are fixed by the signed app. Releases are built from freshly fetched, pinned dependencies.
+
 ## [1.3.0] - 2026-11-30
 
 ### Added
