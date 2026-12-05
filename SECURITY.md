@@ -12,8 +12,8 @@ the most important thing about it.
   installed.
 - To fit corrections to how you write, it keeps one file,
   `~/Library/Application Support/Sandalphon/user.json`, with: words and short phrases (up to three words) you
-  have typed more than once, with their counts; words or phrases whose correction you undid, so they are left
-  alone; repairs you made by hand twice the same way, each saved as the mistyped word, what you changed it to
+  have typed more than once, with their counts; words or phrases whose correction you undid, with how often (undone
+  once, a word is left alone for a few minutes; undone on two occasions, it is left alone for good); repairs you made by hand twice the same way, each saved as the mistyped word, what you changed it to
   and the word you typed just before it (only if that is a dictionary word you have typed more than once;
   otherwise nothing is saved), with a count, and a count of other repairs of the same word made only once; and
   the names from your Mac account, so they are never "corrected". Apart from a word whose correction you

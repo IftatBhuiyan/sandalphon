@@ -79,7 +79,8 @@ Sandalphon sees every key you press, so this matters more than any feature:
 - Everything runs on your Mac. What you type never leaves the machine, and no record of your typing is kept:
   no transcript and no keystroke log.
 - To fit corrections to how you write, it keeps one file of: words and short phrases (up to three words) you
-  have typed more than once; words or phrases whose correction you undid, so they are left alone; repairs you
+  have typed more than once; words or phrases whose correction you undid, with how often (undone once,
+  a word is left alone for a few minutes; undone on two occasions, for good); repairs you
   made by hand twice the same way, each saved as the mistyped word, what you changed it to and the word you
   typed just before it (only if that is a dictionary word you have typed more than once; otherwise nothing is
   saved); and the names from your Mac account, so they are never "corrected". Apart from a word whose
