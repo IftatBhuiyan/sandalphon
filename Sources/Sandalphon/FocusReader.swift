@@ -27,8 +27,9 @@ struct FocusInfo {
     var isSearch: Bool { subrole == "AXSearchField" || isAddressBar }
     /// Single-line fields use Tab to move between fields, so Tab must not accept suggestions there.
     var isSingleLine: Bool { role == "AXTextField" || role == "AXComboBox" }
-    /// The host of the web page the field is in, looked up only for a field that reads as empty.
-    var webHost: String?
+    /// The web page the field is in, as host and path ("docs.google.com/document/d/..."), looked up only for a
+    /// field that reads as empty.
+    var webPage: String?
 }
 
 /// Reads the focused field through Accessibility. Every call is cross-process and can be slow,
@@ -122,13 +123,28 @@ final class FocusReader {
         return nil
     }
 
-    /// The host of the page around `el`, from the nearest web area above it.
-    private func webHost(above el: AXUIElement) -> String? {
+    private var lastPage: (element: AXUIElement, page: String?)?
+
+    /// The page around `el`: the nearest web area above it that has a web address (a frame of its own, such as
+    /// the one Google Docs takes keys in, is "about:blank" and belongs to the page around it). Remembered for the
+    /// focused field, so it is looked up once, not after every key.
+    private func webPage(above el: AXUIElement) -> String? {
+        if let last = lastPage, CFEqual(last.element, el) { return last.page }
+        let page = findPage(above: el)
+        lastPage = (el, page)
+        return page
+    }
+
+    private func findPage(above el: AXUIElement) -> String? {
         var node: AXUIElement? = el
         for _ in 0..<40 {
             guard let current = node else { return nil }
             if attribute(current, kAXRoleAttribute as String) as? String == "AXWebArea" {
-                return (attribute(current, kAXURLAttribute as String) as? URL)?.host?.lowercased()
+                let value = attribute(current, kAXURLAttribute as String)
+                let url = (value as? URL) ?? (value as? String).flatMap(URL.init(string:))
+                if let url, url.scheme == "https" || url.scheme == "http", let host = url.host?.lowercased() {
+                    return host + url.path
+                }
             }
             guard let parent = attribute(current, kAXParentAttribute as String), CFGetTypeID(parent) == AXUIElementGetTypeID() else { return nil }
             node = (parent as! AXUIElement)
@@ -205,7 +221,7 @@ final class FocusReader {
         }
 
         // A web field that reads as empty: which page is it on? (Google Docs takes keys in an empty helper field.)
-        if let text = info.textBefore, FieldTrust.isBlank(text) { info.webHost = webHost(above: el) }
+        if let text = info.textBefore, FieldTrust.isBlank(text) { info.webPage = webPage(above: el) }
 
         // The character before the caret gives the most reliable line box; a zero-length range is the fallback
         // (and the only option at the start of a line).

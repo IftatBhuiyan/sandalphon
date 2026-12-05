@@ -294,6 +294,9 @@ final class Controller {
                 publish()
                 return nil
             }
+            // Esc can take the caret elsewhere (out of a header in Google Docs, out of a text box in Slides), and
+            // where the field cannot be read nothing else would notice.
+            caretMoved()
             return pass
         case kVK_LeftArrow, kVK_RightArrow, kVK_UpArrow, kVK_DownArrow, kVK_Home, kVK_End, kVK_PageUp, kVK_PageDown,
              kVK_ForwardDelete:
@@ -759,7 +762,7 @@ final class Controller {
                         } else {
                             // The same answer each time, whatever is typed: the keys go somewhere this field
                             // does not show (Google Docs). Once seen enough, its text is taken as unknown.
-                            if let id, info?.selectionLength == 0 { self.trust.mismatch(field: id, text: seen, host: info?.webHost) }
+                            if let id, info?.selectionLength == 0 { self.trust.mismatch(field: id, text: seen, page: info?.webPage) }
                             Debug.log("mismatch: hands off (selection=\(info?.selectionLength ?? -1))")
                             session.seed(textBeforeCaret: nil)        // not what we expected: hands off
                             self.hidePanel()

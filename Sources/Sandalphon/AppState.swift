@@ -134,9 +134,10 @@ final class AppState: ObservableObject {
             // It is read on the key thread, up to four times at a space. On a Mac too slow for that (older Intel
             // ones), look back without it, as before it existed.
             if let reader = engine.reader {
-                let times = (0..<5).map { _ -> TimeInterval in
+                // (A different sentence each time: the reader remembers the ones it has read.)
+                let times = ["today", "tomorrow", "soon", "later", "again"].map { last -> TimeInterval in
                     let start = ProcessInfo.processInfo.systemUptime
-                    _ = reader.doubt(words: ["we", "will", "see", "you", "their", "tomorrow"], at: 4)
+                    _ = reader.doubt(words: ["we", "will", "see", "you", "their", last], at: 4)
                     return ProcessInfo.processInfo.systemUptime - start
                 }.sorted()
                 if times[2] > 0.006 { engine.reader = nil }

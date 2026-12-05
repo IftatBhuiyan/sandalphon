@@ -9,8 +9,9 @@
 public struct FieldTrust {
     /// Reads in a row, each after a key, that came back empty.
     static let enough = 2
-    /// Pages whose editors take keys in an empty helper field.
-    static let helperHosts = ["docs.google.com"]
+    /// Pages whose editors take keys in an empty helper field: Google Docs documents (not Sheets or Slides,
+    /// which are served from the same host).
+    static let helperPages = ["docs.google.com/document/"]
 
     private var field: Int?
     private var blanks = 0
@@ -24,9 +25,10 @@ public struct FieldTrust {
         text.unicodeScalars.allSatisfy { $0.properties.isWhitespace || $0 == "\u{200B}" || $0 == "\u{FEFF}" }
     }
 
-    static func isHelperPage(_ host: String?) -> Bool {
-        guard let host else { return false }
-        return helperHosts.contains { host == $0 || host.hasSuffix("." + $0) }
+    /// `page` is host and path, "docs.google.com/document/d/...".
+    static func isHelperPage(_ page: String?) -> Bool {
+        guard let page else { return false }
+        return helperPages.contains { page.hasPrefix($0) }
     }
 
     /// Whether reads of `field` can be believed.
@@ -43,10 +45,10 @@ public struct FieldTrust {
     }
 
     /// A read of `field` after a key, which showed `text` before the caret where the keys typed did not stand.
-    /// `host` is the page the field is on, if it is a web page.
-    public mutating func mismatch(field: Int, text: String, host: String?) {
+    /// `page` is the web page the field is on (host and path), if it is on one.
+    public mutating func mismatch(field: Int, text: String, page: String?) {
         moved(to: field)
-        guard Self.isBlank(text), Self.isHelperPage(host) else { blanks = 0; return }
+        guard Self.isBlank(text), Self.isHelperPage(page) else { blanks = 0; return }
         blanks += 1
         if blanks >= Self.enough { unreadable = field }
     }
