@@ -119,6 +119,10 @@ public final class TypingSession {
     private var semicolonTail = ""
     /// The key that finished it: a semicolon, or a comma (which sits below the apostrophe's row and is hit for it too).
     private var semicolonKey: Character = ";"
+    /// The word before that key as it was typed (it may have been corrected at the key), and the words before
+    /// it then (a full stop starts the sentence afresh).
+    private var semicolonTyped = ""
+    private var semicolonContext: [String] = []
     /// Set when a correction changed the text inside the current token; cleared at the next whitespace.
     private var rawTokenBroken = false
 
@@ -491,15 +495,23 @@ public final class TypingSession {
         // ("don,t"). (Not if the user has undone it before.)
         let key = String(semicolonKey)
         // (And not in a list written without spaces, "red,s,blue": there the key is what it says.)
-        if word.isEmpty, dirty, autocorrectEnabled, let stem = stemBeforeSemicolon, !lettersAfter.isEmpty, String(ch) != key,
-           !engine.leftAlone(normalize(stem + key + lettersAfter)),
-           engine.lexicon.contains(normalize(stem + "'" + lettersAfter))
-            || (lettersAfter == "s" && stem.count >= 3 && !stem.hasSuffix("s") && engine.isKnown(normalize(stem))
-                // (unless the key was a slip for the letter beside it: "fee;s" is "feels", "see,s" is "seems")
-                && !engine.isKnown(normalize(stem + (semicolonKey == ";" ? "l" : "m") + "s"))) {
+        let keySlip = word.isEmpty && dirty && autocorrectEnabled && !lettersAfter.isEmpty && String(ch) != key
+        var mendedSlip: String?
+        if keySlip, let stem = stemBeforeSemicolon, !engine.leftAlone(normalize(stem + key + lettersAfter)) {
+            if semicolonKey != ".", engine.lexicon.contains(normalize(stem + "'" + lettersAfter))
+                || (lettersAfter == "s" && stem.count >= 3 && !stem.hasSuffix("s") && engine.isKnown(normalize(stem))
+                    // (unless the key was a slip for the letter beside it: "fee;s" is "feels", "see,s" is "seems")
+                    && !engine.isKnown(normalize(stem + (semicolonKey == ";" ? "l" : "m") + "s"))) {
+                mendedSlip = stem + "'" + lettersAfter
+            } else {
+                mendedSlip = keyInsideWord(stem: semicolonTyped, key: semicolonKey, tail: lettersAfter)
+            }
+        }
+        if let stem = stemBeforeSemicolon, let slip = mendedSlip {
             let typed = stem + key + lettersAfter
+            context = semicolonContext
             if !context.isEmpty { context.removeLast() } // the stem, counted as a word at the semicolon
-            let mended = engine.autocorrection(for: stem + "'" + lettersAfter, context: context) ?? stem + "'" + lettersAfter
+            let mended = engine.autocorrection(for: slip, context: context) ?? slip
             docRemove(typed.count)
             record(original: typed, replacement: mended, typed: typed, start: doc.count)
             doc += mended
@@ -591,8 +603,10 @@ public final class TypingSession {
         }
 
         // Remembered only for the very next word, typed straight after the semicolon.
-        semicolonStem = ch == ";" || ch == "," ? committed : nil
+        semicolonStem = ch == ";" || ch == "," || ch == "." ? committed : nil
         semicolonKey = ch
+        semicolonTyped = word.isEmpty ? committed ?? "" : word
+        semicolonContext = context
 
         word = ""
         wordStart = nil
@@ -637,6 +651,31 @@ public final class TypingSession {
             refresh()
         }
         return edit
+    }
+
+    /// A key beside a letter, or one hit on the way to the next, inside a word: "p;ease", "probab;y",
+    /// "email.s", "befor.e". The word without it, or with the letter beside it, when that is a word of some
+    /// length the typed halves are not.
+    private func keyInsideWord(stem: String, key: Character, tail: String) -> String? {
+        guard stem.allSatisfy(\.isLetter), tail.allSatisfy(\.isLowercase) else { return nil }
+        let lowStem = normalize(stem)
+        // Two words with the space missing ("it;then", "some.one") are left as they are.
+        if engine.isKnown(lowStem), tail.count >= 2, engine.isKnown(tail) { return nil }
+        let beside: [Character: String] = [";": "lp", ",": "mk", ".": "l"]
+        var best: (word: String, p: Float)?
+        for letter in [""] + (beside[key] ?? "").map(String.init) {
+            let whole = stem + letter + tail
+            let low = normalize(whole)
+            guard low.count >= 5, engine.lexicon.contains(low) else { continue }
+            let p = engine.probability(low, context: [])
+            if best == nil || p > best!.p { best = (whole, p) }
+        }
+        if let best { return best.word }
+        // Otherwise a slip in the word as well: what it would be corrected to without the key.
+        let joined = stem + tail
+        guard joined.count >= 5, !engine.isKnown(normalize(joined)),
+              let fix = engine.autocorrection(for: joined, context: []), !fix.contains(" ") else { return nil }
+        return fix
     }
 
     /// A shortcut key just finished: replace it with its text, then deliver the key that ended it.

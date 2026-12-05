@@ -294,6 +294,23 @@ final class TypingTests: XCTestCase {
         XCTAssertEqual(full("i am here  come and see "), "I am here. Come and see ")
     }
 
+    func testKeyInsideAWord() {
+        // A key beside a letter, or one hit on the way to the next, inside a word.
+        XCTAssertEqual(type("can you check p;ease "), "can you check please ")
+        XCTAssertEqual(type("it was probab;y fine "), "it was probably fine ")
+        XCTAssertEqual(type("send the email.s today "), "send the emails today ")
+        XCTAssertEqual(type("call me befor.e noon "), "call me before noon ")
+        // Things written that way on purpose stay.
+        XCTAssertEqual(type("see the notes e.g. here "), "see the notes e.g. here ")
+        XCTAssertEqual(type("open mysite.com and docs.io now "), "open mysite.com and docs.io now ")
+        XCTAssertEqual(type("edit main.swift and index.html "), "edit main.swift and index.html ")
+        XCTAssertEqual(type("we met at 10 a.m. there "), "we met at 10 a.m. there ")
+        XCTAssertEqual(type("ask some.one or every.body "), "ask some.one or every.body ")
+        XCTAssertEqual(type("it ended.then we left "), "it ended.then we left ")
+        XCTAssertEqual(type("in the U.S. and St.Louis "), "in the U.S. and St.Louis ")
+        XCTAssertEqual(type("use react.js or vue.js "), "use react.js or vue.js ")
+    }
+
     func testSemicolonForApostrophe() {
         XCTAssertEqual(type("i;m sure they don;t know it;s here "), "I'm sure they don't know it's here ")
         XCTAssertEqual(type("we couldn;t and i;ll wait "), "we couldn't and I'll wait ")
