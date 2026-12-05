@@ -29,6 +29,7 @@ struct Settings {
         "com.apple.Terminal", "com.googlecode.iterm2", "com.mitchellh.ghostty", "net.kovidgoyal.kitty",
         "org.alacritty", "dev.warp.Warp-Stable", "com.apple.dt.Xcode", "com.microsoft.VSCode",
         "com.todesktop.230313mzl4w4u92", "dev.zed.Zed", "com.sublimetext.4", "com.panic.Nova",
+        "co.zeit.hyper", "org.tabby", "com.vscodium", "com.exafunction.windsurf",
         "com.1password.1password", "com.apple.keychainaccess", "com.apple.Spotlight",
     ]
 
@@ -56,6 +57,7 @@ final class Controller {
     private var lastFocusCheck: TimeInterval = 0
     private var field: AXUIElement?        // the field the session's text belongs to
     private var trust = FieldTrust()       // whether reads of that field follow the typing (not in Google Docs)
+    private var fieldSerial = 0            // changes whenever the field does
     private var excludedOwner = false      // the focused field belongs to an excluded app (a panel)
     private var singleLine = false
     private var shortcuts: [String: String] = [:]
@@ -704,9 +706,10 @@ final class Controller {
         // Focus can move to another field with no click, key or app switch (a page or app can do it). What is
         // known about the old field, and every correction made in it, must not be applied to the new one.
         if let element = info?.element {
+            if field == nil || !CFEqual(field!, element) { fieldSerial += 1 }
             if let known = field, !CFEqual(known, element) { session?.reset() }
             field = element
-            trust.moved(to: Int(bitPattern: CFHash(element)))
+            trust.read(field: fieldSerial, text: info?.textBefore)
         }
         if info == nil && excludedOwner { return info }
         excludedOwner = info.map { settings.isExcluded($0.ownerBundleID) } ?? false
@@ -715,7 +718,7 @@ final class Controller {
         session?.capitalizeFieldStart = !singleLine
         // Line breaks in a shortcut are typed only into a field known to take them.
         session?.multiline = info.map { !$0.isSingleLine } ?? false
-        guard var believed = info, let element = info?.element, !trust.trusts(Int(bitPattern: CFHash(element))) else { return info }
+        guard var believed = info, info?.element != nil, !trust.trusts(fieldSerial) else { return info }
         believed.textBefore = nil
         believed.selectedText = nil
         return believed
@@ -749,14 +752,14 @@ final class Controller {
                 if let text = info?.textBefore {
                     let seen = text.replacingOccurrences(of: "\u{2019}", with: "'")
                     let expected = session.word.replacingOccurrences(of: "\u{2019}", with: "'")
-                    let id = info?.element.map { Int(bitPattern: CFHash($0)) }
+                    let id = info?.element != nil ? self.fieldSerial : nil
                     if info?.selectionLength != 0 || !seen.hasSuffix(expected) {
                         if attempt == 0 {
                             self.verify(generation: gen, attempt: 1) // the app may just be slow to draw the key
                         } else {
                             // The same answer each time, whatever is typed: the keys go somewhere this field
                             // does not show (Google Docs). Once seen enough, its text is taken as unknown.
-                            if let id, info?.selectionLength == 0 { self.trust.mismatch(field: id, text: seen) }
+                            if let id, info?.selectionLength == 0 { self.trust.mismatch(field: id, text: seen, host: info?.webHost) }
                             Debug.log("mismatch: hands off (selection=\(info?.selectionLength ?? -1))")
                             session.seed(textBeforeCaret: nil)        // not what we expected: hands off
                             self.hidePanel()

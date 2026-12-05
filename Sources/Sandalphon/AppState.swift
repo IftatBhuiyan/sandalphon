@@ -131,6 +131,16 @@ final class AppState: ObservableObject {
             // The reader of sentences, if this build carries it: on this Mac only, consulted at look-back.
             engine.reader = CoreMLReader(directory: dir)
             _ = engine.reader?.doubt(words: ["hello", "there"], at: 0) // the first reading is slow: have it over with
+            // It is read on the key thread, up to four times at a space. On a Mac too slow for that (older Intel
+            // ones), look back without it, as before it existed.
+            if let reader = engine.reader {
+                let times = (0..<5).map { _ -> TimeInterval in
+                    let start = ProcessInfo.processInfo.systemUptime
+                    _ = reader.doubt(words: ["we", "will", "see", "you", "their", "tomorrow"], at: 4)
+                    return ProcessInfo.processInfo.systemUptime - start
+                }.sorted()
+                if times[2] > 0.006 { engine.reader = nil }
+            }
             NSFullUserName().split(separator: " ").forEach { engine.addName(String($0)) }
             DispatchQueue.main.async {
                 self.controller.install(engine: engine, userModelURL: url)

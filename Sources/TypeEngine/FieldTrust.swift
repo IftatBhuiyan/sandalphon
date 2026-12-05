@@ -1,51 +1,68 @@
 /// Whether what Accessibility says a field holds can be believed.
 ///
-/// Some editors take keys in one place and show text in another: Google Docs sends every key to a hidden helper
-/// field it empties straight away, and draws the document itself. Read there, the field never ends with what was
-/// just typed, which on its own looks like the text changing under us, and correcting would stop after every key.
-/// A field that answers the same thing again and again while keys go into it is not following the typing; its
-/// text is then taken as unknown, and corrections go on from the keys alone, as in an app that shows nothing.
+/// Google Docs sends every key to a hidden helper field it empties straight away, and draws the document itself.
+/// Read there, the field never ends with what was just typed, which on its own looks like the text changing under
+/// us, and correcting would stop after every key. That helper, and only that one, is taken as unreadable once it
+/// has read as empty after a key twice in a row: corrections then go on from the keys alone, as in an app that
+/// shows nothing. Any other field that does not show the typing (a form field that is full, an empty helper of
+/// some other page) keeps the old rule: hands off until the next word.
 public struct FieldTrust {
-    /// Reads in a row, each after a key, that came back the same and without the key.
+    /// Reads in a row, each after a key, that came back empty.
     static let enough = 2
+    /// Pages whose editors take keys in an empty helper field.
+    static let helperHosts = ["docs.google.com"]
 
     private var field: Int?
-    private var lastText: String?
-    private var frozen = 0
+    private var blanks = 0
     /// The field that answers but does not follow the typing, once one has been seen.
     public private(set) var unreadable: Int?
 
     public init() {}
 
+    /// Nothing but spaces and invisible marks.
+    public static func isBlank(_ text: String) -> Bool {
+        text.unicodeScalars.allSatisfy { $0.properties.isWhitespace || $0 == "\u{200B}" || $0 == "\u{FEFF}" }
+    }
+
+    static func isHelperPage(_ host: String?) -> Bool {
+        guard let host else { return false }
+        return helperHosts.contains { host == $0 || host.hasSuffix("." + $0) }
+    }
+
     /// Whether reads of `field` can be believed.
     public func trusts(_ field: Int?) -> Bool { field == nil || field != unreadable }
 
-    /// A read of `field` after a key, which showed `text` before the caret where the keys typed did not stand.
-    public mutating func mismatch(field: Int, text: String) {
-        if field != self.field {
-            self.field = field
-            lastText = nil
-            frozen = 0
+    /// Focus is in `field` (a number that changes whenever the field does), and a read of it showed `text`. A
+    /// read with anything in it means the field shows text after all.
+    public mutating func read(field: Int, text: String?) {
+        moved(to: field)
+        if let text, !Self.isBlank(text) {
+            blanks = 0
+            if unreadable == field { unreadable = nil }
         }
-        // Text that keeps changing is a field we are simply out of step with (another app wrote to it): that
-        // is a reason to stop, not to go on blind.
-        frozen = text == lastText ? frozen + 1 : 1
-        lastText = text
-        if frozen >= Self.enough { unreadable = field }
     }
 
-    /// A read of `field` that showed exactly what was typed: it can be believed after all.
+    /// A read of `field` after a key, which showed `text` before the caret where the keys typed did not stand.
+    /// `host` is the page the field is on, if it is a web page.
+    public mutating func mismatch(field: Int, text: String, host: String?) {
+        moved(to: field)
+        guard Self.isBlank(text), Self.isHelperPage(host) else { blanks = 0; return }
+        blanks += 1
+        if blanks >= Self.enough { unreadable = field }
+    }
+
+    /// A read of `field` that showed exactly what was typed.
     public mutating func matched(field: Int) {
-        if field == self.field { frozen = 0; lastText = nil }
-        if field == unreadable { unreadable = nil }
+        moved(to: field)
+        blanks = 0
+        if unreadable == field { unreadable = nil }
     }
 
     /// Focus went to another field.
     public mutating func moved(to field: Int?) {
         guard field != self.field else { return }
         self.field = field
-        lastText = nil
-        frozen = 0
-        if field != unreadable { unreadable = nil }
+        blanks = 0
+        unreadable = nil
     }
 }

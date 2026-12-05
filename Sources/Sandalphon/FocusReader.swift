@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import TypeEngine
 
 /// What the Accessibility API says about the focused text field.
 struct FocusInfo {
@@ -26,6 +27,8 @@ struct FocusInfo {
     var isSearch: Bool { subrole == "AXSearchField" || isAddressBar }
     /// Single-line fields use Tab to move between fields, so Tab must not accept suggestions there.
     var isSingleLine: Bool { role == "AXTextField" || role == "AXComboBox" }
+    /// The host of the web page the field is in, looked up only for a field that reads as empty.
+    var webHost: String?
 }
 
 /// Reads the focused field through Accessibility. Every call is cross-process and can be slow,
@@ -119,6 +122,20 @@ final class FocusReader {
         return nil
     }
 
+    /// The host of the page around `el`, from the nearest web area above it.
+    private func webHost(above el: AXUIElement) -> String? {
+        var node: AXUIElement? = el
+        for _ in 0..<40 {
+            guard let current = node else { return nil }
+            if attribute(current, kAXRoleAttribute as String) as? String == "AXWebArea" {
+                return (attribute(current, kAXURLAttribute as String) as? URL)?.host?.lowercased()
+            }
+            guard let parent = attribute(current, kAXParentAttribute as String), CFGetTypeID(parent) == AXUIElementGetTypeID() else { return nil }
+            node = (parent as! AXUIElement)
+        }
+        return nil
+    }
+
     func read() -> FocusInfo? {
         // The system-wide lookup sometimes fails (Chrome, or while a system dialog is up); asking the
         // frontmost app directly still works.
@@ -186,6 +203,9 @@ final class FocusReader {
                 info.textBefore = ns.substring(with: NSRange(location: range.location - take, length: take))
             }
         }
+
+        // A web field that reads as empty: which page is it on? (Google Docs takes keys in an empty helper field.)
+        if let text = info.textBefore, FieldTrust.isBlank(text) { info.webHost = webHost(above: el) }
 
         // The character before the caret gives the most reliable line box; a zero-length range is the fallback
         // (and the only option at the start of a line).

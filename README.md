@@ -59,16 +59,18 @@ you get    I got it from the store yesterday. It's an amazing place, you should 
 
 Everywhere you type prose on a Mac: native apps (TextEdit, Notes, Mail, Messages, Pages), every browser and
 the web editors in them (Google Docs and Sheets, Gmail, Notion, Slack), and Electron apps (Slack, Discord,
-Notion, WhatsApp). Where an app does not let Accessibility read the text, as Google Docs does not, it corrects
-from your keystrokes alone: the same fixes, but no going back to an earlier word and no suggestion bar beside
-the caret. Nothing to change in the app's settings.
+Notion, WhatsApp). In Google Docs, which hides its text from Accessibility, it corrects from your keystrokes
+alone, from the second word on: spelling fixes and Delete to undo one work as everywhere, but it does not go
+back to an earlier word, add a full stop after two spaces, or undo with ⌃⌥Z there. Nothing to change in Docs'
+settings.
 
 The only places it stays off, on purpose:
 
 - **Password fields.** macOS hides their keys from every app.
 - **Search boxes and address bars**, including Spotlight: queries and URLs, not prose.
-- **Terminals, code editors and password managers** (Terminal, iTerm, Ghostty, Xcode, VS Code, Cursor, Zed,
-  JetBrains IDEs, 1Password and others). A correction there can change a command or a secret. Each one can be
+- **Terminals, code editors and password managers** (Terminal, iTerm, Ghostty, Hyper, Tabby, Xcode, VS Code,
+  VSCodium, Cursor, Windsurf, Zed, JetBrains IDEs, 1Password and others). A terminal in a web page (Cloud Shell,
+  Codespaces) is not known as one: switch off the browser in Settings › Apps while you use it. A correction there can change a command or a secret. Each one can be
   switched back on in Settings › Apps.
 
 <p align="center"><img src="docs/images/suggestions.png" width="560" alt="The suggestion bar under the caret"></p>
