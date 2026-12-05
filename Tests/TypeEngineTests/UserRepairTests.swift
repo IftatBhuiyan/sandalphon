@@ -73,6 +73,26 @@ final class UserRepairTests: XCTestCase {
         XCTAssertNil(d.engine.user.persisted().words["the"])
     }
 
+    func testADroppedSecondSpaceDoesNotCountAsLettingTheFixStand() {
+        // Rejected once; later fixed again, a second space (dropped) and then the undo: the second rejection.
+        let d = Desk()
+        d.type("teh " + B + "cat ")
+        d.later()
+        d.again()
+        XCTAssertEqual(d.type(" "), "the ", "the second space is dropped")
+        XCTAssertEqual(d.type(B + "cat "), "teh cat ")
+        XCTAssertTrue(d.kept, "undone on two occasions")
+    }
+
+    func testAnotherWordTypedOverAHeldOneIsNotTheFixPutBack() {
+        // Rejected once and held; Backspace over it and type something else entirely: still one rejection.
+        let d = Desk()
+        d.type("teh " + B + "cat ")
+        d.moveCaret(to: "")
+        d.type("teh " + B + B + B + B + "dog ")
+        XCTAssertEqual(d.rejections, 1)
+    }
+
     func testOneUndoIsNotForGood() {
         // Fixed, undone with Backspace, typed on: left alone for now, fixed again later, never "kept" by that.
         let d = Desk()

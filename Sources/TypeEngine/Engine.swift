@@ -1182,7 +1182,9 @@ public final class Engine {
     public func learnOwnFix(typed: String, word: String, after prev: String) {
         let a = normalize(typed), b = normalize(word)
         // They had undone a fix of this word, and now make one by hand: the undo is what they take back.
-        if a != b, !user.keep.contains(a), held[a] != nil, isKnown(b) {
+        // (Only for a word near it: "teh" made "dog" by hand is a new word, not the fix put back.)
+        if a != b, !user.keep.contains(a), held[a] != nil, isKnown(b), let ta = encode(a), let tb = encode(b),
+           Engine.distance(ta, tb) <= 2 {
             restored(word: a)
             return
         }

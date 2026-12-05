@@ -444,6 +444,15 @@ public final class TypingSession {
 
     /// Space, newline or closing punctuation. A non-nil result must be applied instead of the key itself.
     public func delimiter(_ ch: Character) -> Edit? {
+        // A second space after a word that hardly ever ends a sentence ("want to  keep") is a slip of the thumb.
+        // It is dropped before anything else is touched, so the session stays exactly as it was after the
+        // first space (Backspace still undoes a correction, "to  to" is still seen as a repeat). Once only:
+        // a third press goes through.
+        if ch == " ", word.isEmpty, !dirty, spaceRun == 1, !extraSpaceDropped, doubleSpacePeriod, autocorrectEnabled,
+           let prev = prevRaw, engine.rarelyEndsSentence(prev) {
+            extraSpaceDropped = true
+            return Edit(deleteCount: 0, insert: "", repostKey: false)
+        }
         // A repair ends here, whether or not a word was finished to complete it.
         let repairing = reworked
         reworked = nil
@@ -462,15 +471,6 @@ public final class TypingSession {
         let stemBeforeSemicolon = semicolonStem, lettersAfter = semicolonTail
         semicolonStem = nil   // set again below if this delimiter is itself a semicolon
         semicolonTail = ""
-        // A second space after a word that hardly ever ends a sentence ("want to  keep") is a slip of the thumb.
-        // It is dropped before anything else is touched, so the session stays exactly as it was after the
-        // first space (Backspace still undoes a correction, "to  to" is still seen as a repeat). Once only:
-        // a third press goes through.
-        if ch == " ", word.isEmpty, !dirty, spaceRun == 1, !extraSpaceDropped, doubleSpacePeriod, autocorrectEnabled,
-           let prev = prevRaw, engine.rarelyEndsSentence(prev) {
-            extraSpaceDropped = true
-            return Edit(deleteCount: 0, insert: "", repostKey: false)
-        }
         let droppedBefore = extraSpaceDropped
         extraSpaceDropped = false
         var edit: Edit?
