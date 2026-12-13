@@ -442,6 +442,7 @@ public final class Engine {
         // Only what was learned from real typing may change it, and only when it is surer than for other words
         // ("Standford", "Novemeber"; never "Kevyn").
         if pattern == .capitalized, let prev = ctx.prev, prev != Lexicon.startToken {
+            if lexicon.names.contains(lower) { return nil }
             guard let model = acceptModel, user.count(lower) == 0, user.fixes[lower] == nil else { return nil }
             let list = corrections(lower: lower, t: t, ctx: ctx)
             // (To a word that is itself written with a capital; to any other only when surer still: "Hsi" is not "His".)
@@ -463,6 +464,8 @@ public final class Engine {
             return differing(pattern.apply(to: shown), from: typed)
         }
 
+        // A name may resemble another name. Leave the choice to suggestions or a personal repair.
+        if lexicon.names.contains(lower) { return nil }
         let ruled = judge(typed: typed, lower: lower, t: t, pattern: pattern, ctx: ctx, early: false, cands: &cands)
         // What was learned from real typing has a say next to the rules: a correction they hold back is made when
         // it is nearly certain to be right, and one they would make is held back when it is more likely wrong.
@@ -1018,12 +1021,24 @@ public final class Engine {
         if let table = sentenceModel, ruled == nil, sure >= Engine.sentenceFloor, let before, let seen = doubts(typed: typed, other: top, before: before, right: right) {
             sure = table.probability(numbers + seen)
             limit = Engine.sentenceRescue
+            // Wait for both following words before relaxing the threshold. A large gap alone
+            // can mean both readings are bad, so the two logits must also disagree on the sign.
+            // Only give this extra leeway to a single typing slip. More distant replacements
+            // suggested by the learned pairs ("that" to "the") still need the full threshold.
+            if right.count >= 2, seen[0] > 0, seen[1] < 0, seen[2] >= 6,
+               Engine.distance(Array(normalize(typed).utf8), Array(normalize(top).utf8)) == 1 {
+                limit = min(limit, 0.85)
+            }
             read = true
         }
         // "you voice your concerns": a possessive and then another one two words on makes the word between them
         // a verb, not the thing owned.
         let possessive: Set<String> = ["your", "my", "his", "her", "their", "our", "its"]
-        if possessive.contains((ruled ?? top).lowercased()), right.count >= 2, possessive.contains(normalize(right[1])) { return nil }
+        if possessive.contains((ruled ?? top).lowercased()) {
+            // With only "you voice" so far, committing "your" would bypass the check below.
+            if read, right.count == 1, normalize(typed) == "you" { return nil }
+            if right.count >= 2, possessive.contains(normalize(right[1])) { return nil }
+        }
         if let fix = ruled { return fix.lowercased() == top.lowercased() && sure < Engine.lookBackVeto ? nil : fix }
         // Not for a word and its own longer or shorter form ("reconfigure", "reconfigured"): which of those is
         // meant is grammar, and the words around say too little about it. The reader of sentences does know
@@ -1080,6 +1095,7 @@ public final class Engine {
         if lowerCurrent == lowerTyped, Engine.confusionIndex[lowerCurrent] != nil, confusableEnabledSets?.contains("off") != true {
             return confusable(current: current, left: left, right: right)
         }
+        if lowerCurrent == lowerTyped, lexicon.names.contains(lowerTyped) { return nil }
         let typedKnown = isKnown(lowerTyped)
         if lowerCurrent == lowerTyped, lexicon.handPicked.contains(lowerTyped) { return nil } // "ofc", "tmp": meant as typed
         if lowerTyped.hasSuffix("'s"), isKnown(String(lowerTyped.dropLast(2))) { return nil }

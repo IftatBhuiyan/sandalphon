@@ -38,6 +38,8 @@ public final class Lexicon {
     var display: [Int32: String] = [:]
     /// Words that are safe to capitalise automatically when typed in lowercase (names, places, brands).
     var autoCap: Set<Int32> = []
+    /// Evidence for leaving a spelling alone, never a source of replacements or predictions.
+    var names: Set<String> = []
 
     // Trie in first-child / next-sibling form. Node 0 is the root.
     var tChar: [UInt8] = [0]
@@ -156,6 +158,10 @@ public final class Lexicon {
                     autoCapWords.insert(w)
                 }
             }
+        }
+
+        if let text = try? String(contentsOf: dataDirectory.appendingPathComponent("names.txt"), encoding: .utf8) {
+            names = Set(text.split(separator: "\n").map(String.init))
         }
 
         var convIDs: [String] = []

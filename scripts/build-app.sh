@@ -41,7 +41,7 @@ APP=build/Sandalphon.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/Data" "$APP/Contents/Frameworks"
 cp "$BIN" "$APP/Contents/MacOS/Sandalphon"
-cp Data/unigrams.txt Data/bigrams.txt Data/wordlist.txt Data/extra.txt Data/modern.txt Data/display.txt Data/misspellings.txt Data/misspellings_wikipedia.txt \
+cp Data/unigrams.txt Data/bigrams.txt Data/wordlist.txt Data/extra.txt Data/modern.txt Data/names.txt Data/display.txt Data/misspellings.txt Data/misspellings_wikipedia.txt \
    Data/phrases.txt Data/typing_costs.txt Data/conv_vocab.txt Data/conv2.bin Data/conv3.bin Data/decision.txt Data/lookback.txt Data/typed_for.txt \
    Data/slips.txt Data/lookback_slips.txt Data/lookback_sentence.txt Data/judge_vocab.txt Data/judge-LICENSE.txt \
    Data/README.md "$APP/Contents/Resources/Data/"   # the data's sources and licences (CC BY-SA 4.0 notice, SCOWL notice)

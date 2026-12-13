@@ -134,6 +134,43 @@ are not words and 43.0% of those that are real words. It also made 15.6 wrong ch
 the whole sentence still stays under both targets for fixes, at a cost in wrong changes no one would accept from
 autocorrect.
 
+## Development check for names and real-word slips
+
+Compared with `ba38cd3` on the same 80,000 development examples, using `--judge Data`.
+Each sentence starts a fresh session with learning off. The new run used eight 10,000-line
+parts with `--write`, concatenated in order and scored with `--as-given --diagnose`.
+The held-out release file was left untouched.
+
+| Measure | Before | After |
+|---|---:|---:|
+| Fixable non-word mistakes fixed | 79.6% | 79.5% |
+| Real-word mistakes fixed | 19.5% | 21.4% |
+| Wrong changes per 1,000 words | 1.14 | 0.93 |
+| Correct words damaged | 348 | 270 |
+| Unfamiliar lowercase names changed, out of 400 | 49 | 29 |
+| Capitalised names changed at sentence start, out of 400 | 44 | 25 |
+| Rare words changed, out of 2,730 | 164 | 164 |
+
+One repeated name accounts for 81 avoided changes. On the 31,649 development sentences
+held apart from learning, wrong changes stayed at 0.56 per 1,000 and real-word fixes rose
+from 19.9% to 21.8%. Some legitimate names also occur as misspellings, so the name
+check costs a few fixes. The spelling alternatives are still offered.
+
+The five largest groups of remaining misses account for these shares of all 47,096 mistakes.
+The ranking here is the spelling search before the sentence decision.
+
+| Reason | Share | Typed → intended |
+|---|---:|---|
+| Real word, intended spelling ranked first | 11.2% | you → your |
+| Non-word, intended spelling absent from search | 7.7% | t → to |
+| Non-word, first choice left unapplied | 5.8% | le → let |
+| Real word, intended spelling absent from search | 5.7% | the → that |
+| Real word, intended spelling ranked lower | 4.3% | is → if |
+
+The largest groups by kind were one wrong letter (4,694), several slips (4,565) and
+an extra letter (4,435). The biggest opportunity remains deciding when the leading
+alternative to a real word fits the sentence well enough to apply.
+
 ## Sentences of your own (`SANDALPHON_HELDOUT`)
 
 Any plain-text file, one sentence per line, that the language model was not built from. It is used for the

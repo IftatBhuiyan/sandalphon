@@ -866,6 +866,16 @@ final class TypingTests: XCTestCase {
         XCTAssertLessThan(ms, 3)
     }
 
+    func testNamesStayAsTypedEvenAfterMoreWordsArrive() {
+        let s = session()
+        let analysis = s.engine.analyze(typed: "irfan", context: ["ask"])
+        XCTAssertNil(analysis.autocorrection)
+        XCTAssertTrue(analysis.suggestions.contains { $0.text == "Iran" && !$0.isAutocorrect })
+        XCTAssertEqual(type("ask milly and irfan to call Alastair tomorrow "),
+                       "ask milly and irfan to call Alastair tomorrow ")
+        XCTAssertEqual(type("pease send the notes from last weeknd "), "please send the notes from last weekend ")
+    }
+
     func testLearnedLookBack() {
         // A real word left as typed is changed once the next words are there, also while the session is learning
         // (the word has just been counted as typed: that must not stop it).
@@ -888,11 +898,16 @@ final class TypingTests: XCTestCase {
         engine.reader = reader
         let s = TypingSession(engine: engine)
         XCTAssertEqual(s.simulate(typing: "thank you for you help with this "), "Thank you for your help with this ")
+        // Two following words make the possessive clear even when the first pass is unsure.
+        XCTAssertEqual(TypingSession(engine: engine).simulate(typing: "please send you report by friday "),
+                       "Please send your report by Friday ")
         // A sentence that is right as typed stays as typed.
         XCTAssertEqual(TypingSession(engine: engine).simulate(typing: "he asked me to send the report to you today "),
                        "He asked me to send the report to you today ")
-        // "voice" is what they do here, not what they own.
-        XCTAssertEqual(TypingSession(engine: engine).simulate(typing: "they listened to you voice your concerns "),
+        // A fresh engine has no history of the earlier examples to help it here.
+        let fresh = session()
+        fresh.engine.reader = reader
+        XCTAssertEqual(fresh.simulate(typing: "they listened to you voice your concerns "),
                        "They listened to you voice your concerns ")
     }
 

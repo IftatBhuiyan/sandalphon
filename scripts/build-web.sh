@@ -29,7 +29,7 @@ SWIFT_VERSION=6.4.3
 TOOLCHAIN="$HOME/Library/Developer/Toolchains/swift-$SWIFT_VERSION-RELEASE.xctoolchain/usr/bin"
 SDK="swift-$SWIFT_VERSION-RELEASE_wasm"
 SHIM_VERSION=0.4.2
-DATA=(unigrams.txt bigrams.txt wordlist.txt extra.txt modern.txt display.txt misspellings.txt
+DATA=(unigrams.txt bigrams.txt wordlist.txt extra.txt modern.txt names.txt display.txt misspellings.txt
       misspellings_wikipedia.txt phrases.txt typing_costs.txt conv_vocab.txt conv2.bin conv3.bin decision.txt lookback.txt typed_for.txt)
 
 [[ -x "$TOOLCHAIN/swift" ]] || { echo "missing $TOOLCHAIN (see docs/WEB.md)" >&2; exit 1; }
