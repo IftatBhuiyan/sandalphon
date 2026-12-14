@@ -53,6 +53,7 @@ final class Controller {
     private var session: TypingSession?
     private var settings = Settings()
     private var appExcluded = false
+    private var returnSubmits = false
     private var handsOff = false          // secure or search field, or a field of an excluded app
     private var lastFocusCheck: TimeInterval = 0
     private var field: AXUIElement?        // the field the session's text belongs to
@@ -127,6 +128,7 @@ final class Controller {
         onKeyThread {
             let s = TypingSession(engine: engine)
             s.lazySuggestions = true
+            s.returnSubmits = self.returnSubmits
             s.shortcuts = self.shortcuts
             self.session = s
             self.userModelURL = userModelURL
@@ -153,6 +155,8 @@ final class Controller {
         axQueue.async { self.reader.prepare(pid: pid) }
         onKeyThread {
             self.appExcluded = self.settings.isExcluded(bundleID)
+            self.returnSubmits = bundleID == "net.whatsapp.WhatsApp"
+            self.session?.returnSubmits = self.returnSubmits
             self.caretMoved()
         }
     }
@@ -331,6 +335,10 @@ final class Controller {
             if session.needsSeed { caretMoved() } else { afterKey() }
             return pass
         case kVK_Return, kVK_ANSI_KeypadEnter:
+            // A held Return must not submit the next draft as its letters arrive.
+            if returnSubmits, !flags.contains(.maskShift), event.getIntegerValueField(.keyboardEventAutorepeat) != 0 {
+                return nil
+            }
             if selectionItems != nil, isPanelShown {
                 accept(0, viaClick: false)
                 return nil

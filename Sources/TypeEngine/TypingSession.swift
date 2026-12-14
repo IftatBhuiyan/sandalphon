@@ -67,6 +67,8 @@ public final class TypingSession {
     public var shortcuts: [String: String] = [:]
     /// False in single-line fields, where a newline in a shortcut's text could submit the form.
     public var multiline = true
+    /// A chat composer can accept multiple lines yet treat Return as Send.
+    public var returnSubmits = false
 
     /// The current token contains something that is not prose (digits, @, /, a dot inside it...). Hands off.
     private var dirty = false
@@ -465,6 +467,12 @@ public final class TypingSession {
 
     /// Space, newline or closing punctuation. A non-nil result must be applied instead of the key itself.
     public func delimiter(_ ch: Character) -> Edit? {
+        // Never replace a send key with a correction and a synthetic Return. The next
+        // keystroke belongs to a new draft, even if the composer still has focus.
+        if returnSubmits, ch.isNewline {
+            reset()
+            return nil
+        }
         // A second space after a word that hardly ever ends a sentence ("want to  keep") is a slip of the thumb.
         // It is dropped before anything else is touched, so the session stays exactly as it was after the
         // first space (Backspace still undoes a correction, "to  to" is still seen as a repeat). Once only:
@@ -722,7 +730,7 @@ public final class TypingSession {
     /// A shortcut key just finished: replace it with its text, then deliver the key that ended it.
     private func expandShortcut(before ch: Character) -> Edit? {
         guard !shortcuts.isEmpty, !rawToken.isEmpty, rawTyped == rawToken.count, var text = shortcuts[rawToken] else { return nil }
-        if !multiline {
+        if !multiline || returnSubmits {
             // Every kind of line break, so nothing in a shortcut can submit a one-line field.
             text = String(text.map { $0.isNewline ? " " : $0 })
         }

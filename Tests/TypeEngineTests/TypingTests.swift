@@ -46,6 +46,26 @@ final class TypingTests: XCTestCase {
     /// Everything on, as shipped.
     func full(_ s: String) -> String { session().simulate(typing: s) }
 
+    func testChatReturnNeverReplaysSend() {
+        let s = session()
+        s.returnSubmits = true
+        s.capitalizeSentences = false
+        s.shortcuts = [";addr": "first\r\nsecond"]
+        for ending: Character in ["\r", "\n"] {
+            for draft in ["teh", ";addr", "yeah", "ok"] {
+                s.seed(textBeforeCaret: "")
+                for key in draft { s.character(key) }
+                XCTAssertNil(s.delimiter(ending))
+                XCTAssertTrue(s.needsSeed)
+                XCTAssertTrue(s.word.isEmpty)
+                XCTAssertNil(s.pendingRetroTail)
+            }
+        }
+        XCTAssertEqual(s.simulate(typing: "teh notes, ;addr "), "the notes, first second ")
+        s.returnSubmits = false
+        XCTAssertEqual(s.simulate(typing: "teh\n"), "the\n")
+    }
+
     func testFixesCommonTypos() {
         XCTAssertEqual(type("teh quick brown fox "), "the quick brown fox ")
         XCTAssertEqual(type("i dont knwo waht you mean "), "I don't know what you mean ")
