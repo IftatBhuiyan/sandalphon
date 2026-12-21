@@ -1,0 +1,25 @@
+loaded 97424 words in 680 ms
+by kind of mistake:
+  one wrong letter                 12120  fixed  48.7%  wrong  3.4%  left  47.8%
+  extra letter                     10861  fixed  52.8%  wrong  2.4%  left  44.8%
+  letter missing                    7034  fixed  66.0%  wrong  4.3%  left  29.7%
+  several slips                     5642  fixed  15.0%  wrong  7.9%  left  77.2%
+  two letters swapped               5050  fixed  79.9%  wrong  1.2%  left  19.0%
+  last letter missing               4380  fixed  21.9%  wrong  3.5%  left  74.6%
+  one of a double letter missing     979  fixed  61.4%  wrong  1.2%  left  37.4%
+  first letter missing               919  fixed   4.7%  wrong 15.3%  left  80.0%
+  letters in the wrong order         366  fixed  35.5%  wrong  4.4%  left  60.1%
+by length of the word that was meant:
+  4-5 letters                      13979  fixed  43.0%  wrong  4.1%  left  52.9%
+  8+ letters                       13705  fixed  61.6%  wrong  2.9%  left  35.5%
+  6-7 letters                      11385  fixed  50.2%  wrong  3.5%  left  46.3%
+  1-3 letters                       8282  fixed  32.8%  wrong  5.4%  left  61.8%
+by what was typed:
+  what was typed is not a word     34063  fixed  63.8%  wrong  4.8%  left  31.4%
+  what was typed is a word         13288  fixed   8.7%  wrong  1.3%  left  90.0%
+real typing: 47351 mistakes  fixed 48.3%  wrong 3.8%  left 47.8%;  correctly typed words: 594329, damaged 692 (0.116%)
+  sentences with a mistake: 40000, came out exactly right: 44.0%; sentences typed perfectly: 40000, left exactly as typed: 99.05%
+  word count changed (mistakes counted as wrong): 49;  65.8 µs per key
+  most often wrong: ou->our (you) x18, an->a (am) x14, ths->the (this) x13, sanna->wanna (sanaa) x12, an->a (and) x11, di->do (did) x10, ill->i'll (will) x10, differeing->different (differing) x9, et->eat (get) x8, fac->face (fax) x7, tyhe->they (the) x7, os->so (of) x6, dealth->death (dealt) x6, reciver->recover (receiver) x6, sould->would (should) x6, thse->the (these) x6, im->i'm (him) x6, chuch->church (chuck) x6, ge->be (get) x6, launced->landed (launched) x5, ou->out (you) x5, i'->i (i'll) x5, i'->i (i'm) x5, forwared->forward (forwarded) x5, couldn;t->could;t (couldn't) x5, hopefull->hopeful (hopefully) x5, an->a (can) x5, stroms->storm (storms) x5, chich->which (chick) x5, hae->had (have) x5, throught->through (throughout) x5, i'ii->iii (i'll) x4, gees->gee (geez) x4, ae->as (are) x4, hes->he's (he) x4, wht->why (what) x4, dont->don't (done) x4, fo->of (for) x4, et->eat (let) x4, thay->that (they) x4
+  most often left: you (your) x232, form (from) x124, importance (importannce) x117, has (had) x107, out (our) x101, i;m (i'm) x88, doing (dong) x86, had (has) x76, in (on) x74, and (an) x74, he (the) x73, yo (you) x70, don;t (don't) x65, the (they) x63, though (thought) x63, on (one) x59, brain (brian) x57, our (out) x57, the (that) x55, no (not) x54, to (too) x50, this (his) x48, that (than) x48, the (this) x48, of (on) x47, of (or) x46, an (and) x46, thing (think) x45, sent (send) x44, this (the) x43, pleas (please) x42, his (this) x42, question (questions) x41, are (ae) x39, is (it) x39, your (you) x39, is (if) x39, filling (filing) x38, humor (humour) x38, don't (dont) x38, i;ll (i'll) x38, need (needs) x36, in (is) x35, it;s (it's) x35, it/ (it) x34, of (if) x34, even (event) x33, like (liked) x33, volume (volumes) x32, other (others) x32, nest (next) x31, i (in) x31, test (tests) x31, thank (thanks) x31, t (to) x31, issue (issues) x30, is (in) x29, if (of) x29, number (numbers) x29, bennet (bennett) x28
+  most often damaged: swayne->wayne x63, dayne->dwayne x57, repeated->repeats x55, ae->are x49, dont->don't x48, yall->y'all x47, oughta->ought x46, whitt->what x46, zou->zoe x45, mikey->mike x39, forecasted->forecast x37, slapshot->snapshot x34, milly->molly x33, scotty->scott x30, importannce->importance x26, telecom->telecoms x8, itt->it x4, crestone->creatine x3, tagg->tag x3, un->uh x2, ae->as x2, hr->her x2, tk->to x2, egs->eggs x1, needs->need x1, un->in x1, a->an x1, big->bit x1, hr->he x1, forecasted->forecaster x1, aps->as x1, tw->two x1, to->too x1, bobby->bob x1

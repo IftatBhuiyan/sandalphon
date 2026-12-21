@@ -1,0 +1,4 @@
+final [X=1]
+  final:  several slips 1685 fixed 14.7% wrong 7.4% left 78.0%|real typing: 14123 mistakes fixed 49.6% wrong 3.7% left 46.7%; correctly typed words: 175578, damaged 256 (0.146%)|
+  first:  several slips 1727 fixed 13.7% wrong 13.5% left 72.8%|real typing: 15895 mistakes fixed 46.5% wrong 6.7% left 46.7%; correctly typed words: 83680, damaged 106 (0.127%)|
+  names:400 valid words not in the dictionary: 67 changed (16.8%) rare:2730 valid words not in the dictionary: 178 changed (6.5%)

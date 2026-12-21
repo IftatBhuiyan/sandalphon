@@ -1,0 +1,62 @@
+== Slips of the fingers on common words (synthetic) ==
+real words changed: 12 of 40000  ["cant->can\'t", "wifi->Wi-Fi", "whats->what\'s", "wont->won\'t", "hes->he\'s", "calender->calendar", "shes->she\'s", "heres->h
+synthetic slips: 5321  fixed 85.7%  wrong 1.2%  left 13.1%  in top 3 96.6%
+  1.10 ms per word (autocorrect + suggestions)
+misspellings fixed: 65/65
+== Long words typed with several slips at once (synthetic) ==
+1 slip(s) in a long word: 8143  fixed 94.0%  wrong 0.74%  offered 99.7%
+2 slip(s) in a long word: 8054  fixed 76.1%  wrong 3.08%  offered 97.2%
+3 slip(s) in a long word: 8256  fixed 58.6%  wrong 3.37%  offered 85.5%
+== Human misspellings, no context (Birkbeck sets via norvig.com) ==
+270 misspellings: fixed automatically 62.2%, changed to the wrong word 3.7%, left alone 34.1%; right answer offered 89.3%; 2.2% are themselves real words
+400 misspellings: fixed automatically 65.2%, changed to the wrong word 4.8%, left alone 30.0%; right answer offered 88.2%; 4.2% are themselves real words
+== Misspellings in context (Holbrook: schoolchildren's writing, a hard set) ==
+misspellings that are not words: 1182  fixed 41.4%  wrong 19.8%  left 38.8%
+wrong words that are real words:  1070  fixed 7.2%  wrong 0.9%
+  of which both words are in a confusable set: 88
+correct words: 22193  changed 35 (0.2%)
+== Valid words it does not know (lower is better) ==
+first names, lowercase: 400 valid words not in the dictionary: 68 changed (17.0%)
+rare dictionary words:  2730 valid words not in the dictionary: 172 changed (6.3%)
+== Typing without looking: random slips in held-out sentences, through a whole session ==
+by kind of slip:
+  neighbouring key              877  fixed  78.9%  wrong  1.8%  left  19.3%
+  two letters swapped           925  fixed  89.3%  wrong  1.6%  left   9.1%
+  letter missing                676  fixed  65.7%  wrong  7.4%  left  26.9%
+  letter doubled                470  fixed  92.1%  wrong  0.6%  left   7.2%
+  extra neighbouring key        420  fixed  88.1%  wrong  1.7%  left  10.2%
+  letter two places early       215  fixed  13.0%  wrong 14.9%  left  72.1%
+  wrong vowel                   367  fixed  62.9%  wrong  4.6%  left  32.4%
+  last letter missing           307  fixed  52.4%  wrong  3.6%  left  44.0%
+  two slips in one word         399  fixed  44.4%  wrong 10.3%  left  45.4%
+  space missing                 277  fixed  26.0%  wrong 13.4%  left  60.6%
+  space doubled                 263  fixed  44.5%  wrong 55.5%  left   0.0%
+by length of the intended word:
+  1-3 letters                  2209  fixed  66.0%  wrong  7.0%  left  27.0%
+  4-5 letters                  1962  fixed  67.5%  wrong  7.9%  left  24.6%
+  6-7 letters                   692  fixed  73.1%  wrong  6.8%  left  20.1%
+  8+ letters                    333  fixed  79.0%  wrong  5.4%  left  15.6%
+by what was typed:
+  slip is itself a word         662  fixed  19.6%  wrong  1.8%  left  78.5%
+  slip is not a word           3994  fixed  80.9%  wrong  4.5%  left  14.6%
+  spacing slip                  540  fixed  35.0%  wrong 33.9%  left  31.1%
+blind typing: 5196 slips  fixed 68.3%  wrong 7.2%  left 24.4%;  correct words: 21737, damaged 13 (0.060%)
+  sentences with a slip: 3455, came out exactly right: 59.8%; word count changed (lined up before scoring): 203
+== Engine work per keystroke over a whole typing session (held-out sentences) ==
+suggestions shown : 99.3 µs per key (399993 characters out)
+suggestions hidden: 54.4 µs per key (399993 characters out)
+== Going back to fix earlier words (held-out sentences) ==
+correct words re-examined: 136046, wrongly changed: 12 (0.009%)
+planted slips: 20126, ended up right: 14936 (74%), changed to something else: 4
+== Confusable real words (their/there, your/you're...) in held-out sentences ==
+set                       correct uses  changed          planted  fixed            wrong
+their/there/they're       1543          0 (0.00%)        3086     1025 (33.21%)    1
+your/you're               8040          0 (0.00%)        8040     1168 (14.53%)    0
+its/it's                  2576          0 (0.00%)        2576     1001 (38.86%)    0
+then/than                 1080          0 (0.00%)        1080     275 (25.46%)     0
+loose/lose                177           0 (0.00%)        177      52 (29.38%)      0
+to/too                    12841         0 (0.00%)        12841    6229 (48.51%)    0
+affect/effect             0             0 (0.00%)        0        0 (0.00%)        0
+who's/whose               59            0 (0.00%)        59       50 (84.75%)      0
+were/where/we're          3320          0 (0.00%)        6640     2199 (33.12%)    0
+total: 29636 correct uses, 0 changed (0.00%); 34499 planted, 11999 fixed (34.78%), 1 wrong

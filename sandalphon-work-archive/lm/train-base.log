@@ -1,0 +1,56 @@
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Loading weights:   0%|          | 0/201 [00:00<?, ?it/s]Loading weights: 100%|██████████| 201/201 [00:00<00:00, 43654.47it/s]
+[transformers] [1mElectraForPreTraining LOAD REPORT[0m from: google/electra-base-discriminator
+Key                               | Status     |  | 
+----------------------------------+------------+--+-
+electra.embeddings_project.bias   | UNEXPECTED |  | 
+electra.embeddings_project.weight | UNEXPECTED |  | 
+
+Notes:
+- UNEXPECTED:	can be ignored when loading from different task/architecture; not ok if you expect identical arch.
+200 loss 0.1938 1.6 it/s
+400 loss 0.1428 1.6 it/s
+600 loss 0.1339 1.6 it/s
+800 loss 0.1268 1.6 it/s
+1000 loss 0.1152 1.6 it/s
+1200 loss 0.1183 1.6 it/s
+1400 loss 0.1154 1.6 it/s
+1600 loss 0.1071 1.6 it/s
+1800 loss 0.1179 1.6 it/s
+2000 loss 0.1069 1.6 it/s
+2200 loss 0.1110 1.6 it/s
+2400 loss 0.1029 1.6 it/s
+2600 loss 0.1035 1.6 it/s
+2800 loss 0.1000 1.6 it/s
+3000 loss 0.0976 1.6 it/s
+3200 loss 0.1003 1.6 it/s
+3400 loss 0.0935 1.6 it/s
+3600 loss 0.0984 1.6 it/s
+3800 loss 0.0950 1.6 it/s
+4000 loss 0.0976 1.6 it/s
+4200 loss 0.0867 1.6 it/s
+4400 loss 0.0870 1.6 it/s
+4600 loss 0.0838 1.6 it/s
+4800 loss 0.0850 1.6 it/s
+5000 loss 0.0837 1.6 it/s
+5200 loss 0.0846 1.6 it/s
+5400 loss 0.0838 1.6 it/s
+5600 loss 0.0805 1.6 it/s
+5800 loss 0.0833 1.6 it/s
+6000 loss 0.0754 1.6 it/s
+6200 loss 0.0788 1.6 it/s
+6400 loss 0.0806 1.6 it/s
+6600 loss 0.0743 1.6 it/s
+6800 loss 0.0730 1.6 it/s
+7000 loss 0.0735 1.6 it/s
+7200 loss 0.0721 1.6 it/s
+7400 loss 0.0692 1.6 it/s
+7600 loss 0.0709 1.6 it/s
+7800 loss 0.0698 1.6 it/s
+8000 loss 0.0712 1.6 it/s
+8200 loss 0.0751 1.6 it/s
+8400 loss 0.0726 1.6 it/s
+8600 loss 0.0737 1.6 it/s
+8800 loss 0.0717 1.6 it/s
+9000 loss 0.0711 1.6 it/s
+Writing model shards:   0%|          | 0/1 [00:00<?, ?it/s]Writing model shards: 100%|██████████| 1/1 [00:00<00:00,  1.88it/s]Writing model shards: 100%|██████████| 1/1 [00:00<00:00,  1.88it/s]

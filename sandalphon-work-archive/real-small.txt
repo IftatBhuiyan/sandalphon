@@ -1,0 +1,27 @@
+loaded 97424 words in 672 ms
+by kind of mistake:
+  one wrong letter                  3663  fixed  48.2%  wrong  3.0%  left  48.8%
+  extra letter                      2713  fixed  46.4%  wrong  2.8%  left  50.9%
+  letter missing                    1856  fixed  64.9%  wrong  4.6%  left  30.5%
+  several slips                     1685  fixed  14.7%  wrong  7.4%  left  78.0%
+  two letters swapped               1505  fixed  78.8%  wrong  1.5%  left  19.7%
+  last letter missing               1241  fixed  22.6%  wrong  3.9%  left  73.5%
+  letter doubled                     525  fixed  84.6%  wrong  0.8%  left  14.7%
+  apostrophe missing                 308  fixed  81.8%  wrong  0.6%  left  17.5%
+  first letter missing               268  fixed   2.6%  wrong 14.2%  left  83.2%
+  one of a double letter missing     256  fixed  69.9%  wrong  2.3%  left  27.7%
+  letters in the wrong order         103  fixed  31.1%  wrong  8.7%  left  60.2%
+by length of the word that was meant:
+  4-5 letters                       4279  fixed  44.2%  wrong  4.1%  left  51.7%
+  8+ letters                        3860  fixed  61.8%  wrong  2.7%  left  35.4%
+  6-7 letters                       3559  fixed  50.1%  wrong  3.4%  left  46.5%
+  1-3 letters                       2425  fixed  32.7%  wrong  5.0%  left  62.3%
+by what was typed:
+  what was typed is not a word     10202  fixed  63.7%  wrong  4.6%  left  31.6%
+  what was typed is a word          3921  fixed   9.0%  wrong  1.3%  left  89.7%
+real typing: 14123 mistakes  fixed 48.5%  wrong 3.7%  left 47.8%;  correctly typed words: 175578, damaged 256 (0.146%)
+  sentences with a mistake: 12000, came out right: 44.4%; sentences typed without one: 12000, left as typed: 98.78% (capitals not compared)
+  sentences whose word count changed (lined up before scoring): 11, words added or split: 1;  62.2 µs per key
+  most often wrong: sanna->wanna (sanaa) x9, i'->i (i'm) x4, differeing->different (differing) x4, ill->i'll (will) x4, ths->the (this) x4, stroms->storm (storms) x4, i'->i (i'll) x4, ge->be (get) x4, heres->here's (here) x3, an->a (am) x3, genero->general (genaro) x3, ae->as (are) x3, di->do (did) x3, i'ii->iii (i'll) x3, ou->our (you) x3, os->is (of) x2, cheking->cooking (checking) x2, fo->do (go) x2, tof->to (of) x2, ust->us (just) x2, issed->missed (issued) x2, joh->job (john) x2, ther->the (there) x2, et->eat (get) x2, te->to (the) x2, whe->who (when) x2, ther->they (there) x2, thse->the (these) x2, an->a (and) x2, constrant->constant (constraint) x2, an->a (can) x2, os->so (of) x2, throught->through (throughout) x2, ti->to (it) x2, storkes->stories (strokes) x2, recision->decision (revision) x2, ith->it (with) x2, the->(gone) (to) x2, offere->offers (offer) x2, ion->in (on) x2
+  most often left: you (your) x57, doing (dong) x49, out (our) x48, form (from) x34, has (had) x33, i;m (i'm) x31, i;ll (i'll) x31, are (ae) x29, had (has) x28, yo (you) x26, though (thought) x25, the (that) x24, in (on) x24, don;t (don't) x23, he (the) x23, question (questions) x22, brain (brian) x22, and (an) x20, the (they) x19, the (this) x17, her (here) x16, this (the) x16, your (you) x16, this (his) x16, no (not) x16, pleas (please) x16, volume (volumes) x15, sent (send) x14, ill (i'll) x14, on (one) x13, it;s (it's) x13, defence (defense) x13, is (it) x12, is (if) x12, outlines (outlined) x12, one (on) x12, an (and) x12, message (messages) x12, would (could) x12, policeman (policemen) x11, number (numbers) x11, thing (think) x11, promt (prompt) x11, theaters (theatres) x11, ect (etc) x11, behaviour (behavior) x10, protestors (protesters) x10, in (is) x10, janerio (janeiro) x10, his (this) x10, dinning (dining) x9, understanding (underestimating) x9, up/ (up) x9, of (if) x9, get (gets) x9, standford (stanford) x9, e (me) x9, if (of) x9, thank (thanks) x9, to (too) x9
+  most often damaged: repeated->repeats x39, zou->zoe x37, swayne->wayne x35, yall->y'all x28, oughta->ought x26, milly->molly x24, ae->are x22, mikey->mike x21, whitt->what x15, telecom->telecoms x4, ae->as x3, itt->it x2, (a word was added or split) x1

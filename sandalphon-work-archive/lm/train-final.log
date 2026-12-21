@@ -1,0 +1,83 @@
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Loading weights:   0%|          | 0/203 [00:00<?, ?it/s]Loading weights: 100%|██████████| 203/203 [00:00<00:00, 31782.15it/s]
+200 loss 0.2636 3.9 it/s
+400 loss 0.1824 4.0 it/s
+600 loss 0.1620 4.0 it/s
+800 loss 0.1511 4.0 it/s
+1000 loss 0.1426 4.0 it/s
+1200 loss 0.1390 4.0 it/s
+1400 loss 0.1364 4.0 it/s
+1600 loss 0.1293 4.0 it/s
+1800 loss 0.1249 4.0 it/s
+2000 loss 0.1262 4.0 it/s
+2200 loss 0.1225 4.0 it/s
+2400 loss 0.1193 4.0 it/s
+2600 loss 0.1212 4.0 it/s
+2800 loss 0.1172 4.0 it/s
+3000 loss 0.1148 4.0 it/s
+3200 loss 0.1181 4.0 it/s
+3400 loss 0.1152 4.0 it/s
+3600 loss 0.1158 4.0 it/s
+3800 loss 0.1099 4.0 it/s
+4000 loss 0.1092 4.0 it/s
+4200 loss 0.1134 4.0 it/s
+4400 loss 0.1091 4.0 it/s
+4600 loss 0.1097 4.0 it/s
+4800 loss 0.1068 4.0 it/s
+5000 loss 0.1074 4.0 it/s
+5200 loss 0.1044 4.0 it/s
+5400 loss 0.1075 4.0 it/s
+5600 loss 0.1052 4.0 it/s
+5800 loss 0.1063 4.0 it/s
+6000 loss 0.1066 4.0 it/s
+6200 loss 0.1019 4.0 it/s
+6400 loss 0.1055 4.0 it/s
+6600 loss 0.1032 4.1 it/s
+6800 loss 0.1047 4.1 it/s
+7000 loss 0.0972 4.1 it/s
+7200 loss 0.1000 4.1 it/s
+7400 loss 0.1010 4.1 it/s
+7600 loss 0.0987 4.1 it/s
+7800 loss 0.0961 4.1 it/s
+8000 loss 0.0963 4.1 it/s
+8200 loss 0.0978 4.1 it/s
+8400 loss 0.0957 4.1 it/s
+8600 loss 0.0932 4.1 it/s
+8800 loss 0.0945 4.1 it/s
+9000 loss 0.0939 4.1 it/s
+9200 loss 0.0943 4.1 it/s
+9400 loss 0.0923 4.1 it/s
+9600 loss 0.0944 4.1 it/s
+9800 loss 0.0936 4.1 it/s
+10000 loss 0.0920 4.1 it/s
+10200 loss 0.0917 4.1 it/s
+10400 loss 0.0895 4.1 it/s
+10600 loss 0.0915 4.1 it/s
+10800 loss 0.0890 4.1 it/s
+11000 loss 0.0882 4.1 it/s
+11200 loss 0.0919 4.1 it/s
+11400 loss 0.0867 4.1 it/s
+11600 loss 0.0886 4.1 it/s
+11800 loss 0.0865 4.2 it/s
+12000 loss 0.0867 4.2 it/s
+12200 loss 0.0885 4.2 it/s
+12400 loss 0.0874 4.2 it/s
+12600 loss 0.0879 4.2 it/s
+12800 loss 0.0871 4.2 it/s
+13000 loss 0.0880 4.2 it/s
+13200 loss 0.0854 4.2 it/s
+13400 loss 0.0857 4.2 it/s
+13600 loss 0.0859 4.2 it/s
+13800 loss 0.0855 4.2 it/s
+14000 loss 0.0869 4.2 it/s
+14200 loss 0.0866 4.2 it/s
+14400 loss 0.0839 4.2 it/s
+14600 loss 0.0856 4.2 it/s
+14800 loss 0.0850 4.2 it/s
+15000 loss 0.0858 4.2 it/s
+15200 loss 0.0857 4.2 it/s
+15400 loss 0.0855 4.2 it/s
+15600 loss 0.0821 4.2 it/s
+15800 loss 0.0845 4.2 it/s
+16000 loss 0.0869 4.2 it/s
+Writing model shards:   0%|          | 0/1 [00:00<?, ?it/s]Writing model shards: 100%|██████████| 1/1 [00:00<00:00, 13.18it/s]

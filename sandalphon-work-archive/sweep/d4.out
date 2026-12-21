@@ -1,0 +1,4 @@
+d4 [SANDALPHON_PLAIN_FROM=9 SANDALPHON_MID_SLIPS=1.2 SANDALPHON_EARLY=0.6 SANDALPHON_EARLY_FIRST=0.84]
+  final:  several slips 1685 fixed 16.4% wrong 7.7% left 75.8%|real typing: 14123 mistakes fixed 50.1% wrong 3.7% left 46.2%; correctly typed words: 175578, damaged 279 (0.159%)|
+  first:  several slips 1727 fixed 14.8% wrong 13.5% left 71.7%|real typing: 15895 mistakes fixed 46.6% wrong 6.7% left 46.6%; correctly typed words: 83680, damaged 107 (0.128%)|
+  names:400 valid words not in the dictionary: 68 changed (17.0%) rare:2730 valid words not in the dictionary: 235 changed (8.6%)
