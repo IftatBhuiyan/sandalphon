@@ -24,6 +24,8 @@ jobs:
         run: swift test -c release
       - name: Benchmark
         continue-on-error: true   # downloads public test sets; a network hiccup should not fail the build
+        env:
+          SANDALPHON_EVAL_BUILT: 1   # the test step above has just built it
         run: scripts/benchmark.sh
       - name: Build the app (ad-hoc signed)
         run: SANDALPHON_SIGN_IDENTITY=- scripts/build-app.sh --universal
