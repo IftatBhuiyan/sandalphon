@@ -432,8 +432,9 @@ if let i = args.firstIndex(of: "--testset"), i + 1 < args.count {
         for w in parts[1].split(separator: " ").map(String.init) where w != right {
             n += 1
             if engine.isKnown(w.lowercased()) { known += 1 }
-            let got = engine.autocorrection(for: w, context: [])
-            let options = engine.analyze(typed: w, context: [], eager: true).suggestions.map { $0.text.lowercased() }
+            let looked = engine.analyze(typed: w, context: [], eager: true) // one search gives both answers
+            let got = looked.autocorrection
+            let options = looked.suggestions.map { $0.text.lowercased() }
             if got?.lowercased() == right.lowercased() || options.contains(right.lowercased()) { top3 += 1 }
             byLength[bucket(w), default: [0, 0, 0]][0] += 1
             if let got { byLength[bucket(w)]![got.lowercased() == right.lowercased() ? 1 : 2] += 1 }
@@ -816,12 +817,13 @@ if args.contains("--multi") {
             for _ in 0..<slips { typo = slip(typo, &rng) }
             if typo == w || engine.isKnown(typo) { continue }
             n += 1
-            let fix = engine.autocorrection(for: typo, context: [])
+            let looked = engine.analyze(typed: typo, context: [], eager: true) // one search gives both answers
+            let fix = looked.autocorrection
             if fix?.lowercased() == w { ok += 1 } else if let fix {
                 bad += 1
                 if bads.count < 12 { bads.append("\(typo)->\(fix) (\(w))") }
             } else if misses.count < 12 { misses.append("\(typo) (\(w))") }
-            if engine.analyze(typed: typo, context: [], eager: true).suggestions.contains(where: { $0.text.lowercased() == w }) { offered += 1 }
+            if looked.suggestions.contains(where: { $0.text.lowercased() == w }) { offered += 1 }
         }
         print(String(format: "%d slip(s) in a long word: %d  fixed %.1f%%  wrong %.2f%%  offered %.1f%%", slips, n,
                      100 * Double(ok) / Double(n), 100 * Double(bad) / Double(n), 100 * Double(offered) / Double(n)))
